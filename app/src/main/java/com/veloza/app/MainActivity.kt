@@ -246,11 +246,16 @@ private fun VelozaApp(
     }
 }
 
-private fun hasNotificationAccess(context: Context): Boolean =
-    Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
-        ?.split(':')
-        ?.any { it.equals(context.packageName + "/com.veloza.app.VelozaMediaListenerService", ignoreCase = true) || it.startsWith(context.packageName + "/") }
-        == true
+private fun hasNotificationAccess(context: Context): Boolean {
+    val enabledListeners = Settings.Secure.getString(
+        context.contentResolver,
+        "enabled_notification_listeners"
+    ) ?: return false
+
+    return enabledListeners.split(':').any { component ->
+        component.startsWith(context.packageName + "/")
+    }
+}
 
 @Composable
 private fun QuickCaptureSheet(onAddLink: () -> Unit) {
