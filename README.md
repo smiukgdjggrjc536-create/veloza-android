@@ -24,3 +24,10 @@ Android media-session metadata is not a media file or a downloadable stream URL.
 ## Build
 - `gradle testDebugUnitTest`
 - `gradle assembleDebug`
+
+## Direct download and browser fallback (v0.4.0)
+- Public direct media-file URLs with supported extensions (MP4/M4V/MOV/WebM, MP3/M4A/AAC/WAV/OGG/FLAC) are handed to Android DownloadManager.
+- Provider/web-page URLs open in the user's browser so the provider's own permitted download flow can be used.
+- This is not a general website extractor. Media-session metadata does not reveal a stream URL, and browser cookies/private app sessions are not copied into VELOZA.
+- HLS playlists, DRM-protected streams, login-gated content, and private app streams are not extracted.
+- Downloads appear in Android's Downloads area and the system download notification.
