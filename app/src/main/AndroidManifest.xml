@@ -9,6 +9,13 @@
         android:theme="@android:style/Theme.Material.NoActionBar">
 
         <activity
+            android:name=".CapturePopupActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:finishOnTaskLaunch="true"
+            android:theme="@style/Theme.Veloza.Capture" />
+
+        <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop">
