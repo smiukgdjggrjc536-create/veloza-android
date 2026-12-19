@@ -1,31 +1,19 @@
 # VELOZA Android
 
-A native Android media-link utility built with Kotlin and Jetpack Compose.
+Native Android media-link utility built with Kotlin and Jetpack Compose.
 
-## Current milestone: Android foundation
+## Current features
+- Animated branded splash screen
+- Back navigation with confirm-before-exit dialog
+- URL validation flow
+- VELOZA Quick Settings tile opening an animated Quick Capture bottom sheet
+- GitHub Actions debug APK workflow
 
-- Native Kotlin + Jetpack Compose UI
-- Home, add-link, options, status, history and settings screens
-- Basic HTTP/HTTPS URL-prefix validation
-- Dark-first Material 3 theme
-- GitHub Actions debug APK build
-- No WebView, tracking SDK, credentials, or unnecessary runtime permissions
+## Quick Settings tile
+After installing the app, open Android Quick Settings, tap Edit, and add **VELOZA Capture**. Tapping it opens VELOZA's Quick Capture panel.
 
-> This foundation does not download media yet. A source-specific integration must be implemented and verified before the app can offer real formats or downloads. It will not bypass DRM, paywalls, authentication, or platform access controls.
+Android does not give ordinary apps access to another app's rendered video or protected stream URL. The tile is a fast entry point; use Android Share or paste a link. Notification-listener access may expose media-session metadata for some apps, but does not provide media bytes or guarantee a downloadable URL. VELOZA does not scrape Accessibility content, capture other apps' screens, use private APIs, or bypass DRM.
 
 ## Build
-
-Requires JDK 17 and Android SDK platform 36.
-
-```bash
-gradle testDebugUnitTest
-gradle assembleDebug
-```
-
-APK output: `app/build/outputs/apk/debug/app-debug.apk`.
-
-## Project structure
-
-- `app/src/main/java/com/veloza/app` — Android application and Compose UI
-- `app/src/test` — JVM unit tests
-- `.github/workflows/android.yml` — automated build and APK artifact upload
+- `gradle testDebugUnitTest`
+- `gradle assembleDebug`
