@@ -135,7 +135,7 @@ private fun FeatureRow(number: String, title: String, detail: String) {
 @Composable
 private fun AddUrlScreen(onBack: () -> Unit, onContinue: () -> Unit) {
     var url by remember { mutableStateOf("") }
-    val valid = url.trim().let { it.startsWith("https://") || it.startsWith("http://") }
+    val valid = UrlValidator.isHttpUrl(url)
     Page {
         TextButton(onClick = onBack) { Text("← Back") }
         Spacer(Modifier.height(18.dp))

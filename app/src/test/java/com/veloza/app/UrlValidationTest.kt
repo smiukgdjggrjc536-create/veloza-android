@@ -5,13 +5,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UrlValidationTest {
-    @Test fun acceptsHttpAndHttpsPrefixes() {
-        assertTrue("https://example.com".startsWith("https://"))
-        assertTrue("http://example.com".startsWith("http://"))
+    @Test fun acceptsValidHttpAndHttpsUrls() {
+        assertTrue(UrlValidator.isHttpUrl("https://example.com/video"))
+        assertTrue(UrlValidator.isHttpUrl("http://example.com/file.mp4"))
     }
 
-    @Test fun rejectsNonHttpSchemes() {
-        assertFalse("file:///storage/emulated/0/video.mp4".startsWith("https://"))
-        assertFalse("javascript:alert(1)".startsWith("http://"))
+    @Test fun rejectsUnsupportedOrMalformedUrls() {
+        assertFalse(UrlValidator.isHttpUrl("file:///storage/video.mp4"))
+        assertFalse(UrlValidator.isHttpUrl("javascript:alert(1)"))
+        assertFalse(UrlValidator.isHttpUrl("https://"))
+        assertFalse(UrlValidator.isHttpUrl("not a url"))
     }
 }
