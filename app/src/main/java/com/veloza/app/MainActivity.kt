@@ -1,6 +1,7 @@
 package com.veloza.app
 
 import android.content.Intent
+import android.app.Activity
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -21,6 +22,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,6 +59,7 @@ private fun VelozaTheme(content: @Composable () -> Unit) {
 @Composable
 private fun VelozaApp(openCapture: Boolean, onCaptureConsumed: () -> Unit) {
     val nav = rememberNavController()
+    val activity = LocalContext.current as? Activity
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route ?: "home"
     var splash by remember { mutableStateOf(true) }
@@ -81,7 +84,7 @@ private fun VelozaApp(openCapture: Boolean, onCaptureConsumed: () -> Unit) {
         onDismissRequest = { exitDialog = false },
         title = { Text("Exit VELOZA?") },
         text = { Text("আপনি কি অ্যাপ থেকে বের হতে চান?") },
-        confirmButton = { TextButton(onClick = { exitDialog = false; (nav.context as? android.app.Activity)?.finish() }) { Text("বের হোন", color = Accent) } },
+        confirmButton = { TextButton(onClick = { exitDialog = false; activity?.finish() }) { Text("বের হোন", color = Accent) } },
         dismissButton = { TextButton(onClick = { exitDialog = false }) { Text("থাকুন") } },
         containerColor = Panel
     )
