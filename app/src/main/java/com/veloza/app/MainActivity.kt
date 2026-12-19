@@ -443,7 +443,7 @@ private fun SettingsScreen() {
         Text("Dark theme · Native Android", color = Muted)
         Spacer(Modifier.height(14.dp))
         Text("About VELOZA", fontWeight = FontWeight.SemiBold)
-        Text("Version 0.3.0 · Your Media, Organized.", color = Muted)
+        Text("Version 0.5.0 · Your Media, Organized.", color = Muted)
     }
 }
 
