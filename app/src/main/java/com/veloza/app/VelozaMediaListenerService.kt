@@ -8,7 +8,9 @@ import android.media.session.PlaybackState
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 
-class VelozaMediaListenerService : NotificationListenerService() {\n    private val sessionManager: MediaSessionManager\n        get() = getSystemService(MediaSessionManager::class.java)
+class VelozaMediaListenerService : NotificationListenerService() {
+    private val sessionManager: MediaSessionManager
+        get() = getSystemService(MediaSessionManager::class.java)
     private val callbacks = mutableMapOf<MediaController, MediaController.Callback>()
 
     override fun onListenerConnected() {
