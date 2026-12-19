@@ -383,7 +383,8 @@ private fun AddScreen(initialUrl: String, onBack: () -> Unit) {
     val context = LocalContext.current
     var url by remember(initialUrl) { mutableStateOf(initialUrl) }
     var result by remember { mutableStateOf("") }
-    val directMedia = DownloadEngine.isDirectMediaUrl(url)
+    val resolution = remember(url) { com.veloza.app.source.SourceResolver().resolve(url) }
+    val directMedia = resolution.action == com.veloza.app.source.SourceAction.DIRECT_DOWNLOAD
 
     Page {
         TextButton(onClick = onBack) { Text("← Back") }
@@ -395,9 +396,9 @@ private fun AddScreen(initialUrl: String, onBack: () -> Unit) {
         Spacer(Modifier.height(12.dp))
         Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp)) {
-                Text(if (!UrlValidator.isHttpUrl(url)) "WAITING FOR A VALID LINK" else if (directMedia) "DIRECT MEDIA FILE DETECTED" else "WEB PAGE / PROVIDER LINK", color = if (directMedia) Color(0xFF8CE6B8) else Muted, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Text(if (resolution.action == com.veloza.app.source.SourceAction.INVALID_URL) "WAITING FOR A VALID LINK" else if (directMedia) "DIRECT MEDIA FILE DETECTED" else resolution.providerName.uppercase() + " · OFFICIAL FLOW", color = if (directMedia) Color(0xFF8CE6B8) else Muted, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(5.dp))
-                Text(if (directMedia) "এই URL একটি পরিচিত media-file extension ব্যবহার করছে। Android Download Manager দিয়ে ডাউনলোড করা যাবে।" else "এটি সরাসরি media file নয়। VELOZA browser-এ খুলবে; সাইটের নিজস্ব অনুমোদিত download option থাকলে সেটি ব্যবহার করুন।", color = Muted, style = MaterialTheme.typography.bodySmall)
+                Text(resolution.message, color = Muted, style = MaterialTheme.typography.bodySmall)
             }
         }
         Spacer(Modifier.height(14.dp))
