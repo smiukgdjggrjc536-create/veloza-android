@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.*
 
@@ -84,11 +85,10 @@ private fun Brand() {
             Text("V", color = Ink, fontWeight = FontWeight.Black)
         }
         Spacer(Modifier.width(10.dp))
-        Text("VELOZA", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.spCompat())
+        Text("VELOZA", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
     }
 }
 
-private fun spCompat() = androidx.compose.ui.unit.TextUnit.Unspecified
 
 @Composable
 private fun HomeScreen(onPasteFlow: () -> Unit) {
