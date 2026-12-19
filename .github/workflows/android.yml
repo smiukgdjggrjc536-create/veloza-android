@@ -75,7 +75,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/veloza-signing"
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/veloza-signing/veloza-release.jks"
           test -s "$RUNNER_TEMP/veloza-signing/veloza-release.jks"
-          keytool -list -keystore "$RUNNER_TEMP/veloza-signing/veloza-release.jks" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          echo "Checking keystore password and alias (secret values are not printed)."
+          if ! keytool -list -keystore "$RUNNER_TEMP/veloza-signing/veloza-release.jks" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS"; then
+            echo "::error::Keystore validation failed. Check that VELOZA_KEYSTORE_BASE64 is the Base64 of the same .jks file, VELOZA_STORE_PASSWORD is its store password, and VELOZA_KEY_ALIAS exactly matches the alias (expected alias from your local check: veloza)."
+            exit 1
+          fi
       - name: Build signed release APK
         env:
           VELOZA_KEYSTORE_PATH: ${{ runner.temp }}/veloza-signing/veloza-release.jks
