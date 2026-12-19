@@ -466,9 +466,7 @@ private fun SettingsScreen() {
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                enabled = hasNotificationAccess(context)
-            }
+            if (event == Lifecycle.Event.ON_RESUME) enabled = hasNotificationAccess(context)
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -481,15 +479,20 @@ private fun SettingsScreen() {
                 Text("Smart media detection", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(5.dp))
                 Text(
-                    if (enabled) "Notification access is enabled." else "Notification access is not enabled.",
+                    if (enabled) "Notification access is enabled. VELOZA can show the active media title when the player exposes it."
+                    else "Notification access is optional. Share → VELOZA and supported direct-link downloads work without it. Enable it only for automatic media-title detection.",
                     color = Muted, style = MaterialTheme.typography.bodySmall
                 )
                 if (!enabled) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Android 13+ এ sideload করা APK-এর Notification Access প্রথমে Restricted setting হিসেবে আটকে যেতে পারে। শুধু APK ও developer-কে বিশ্বাস করলে Android App info > ⋮ > Allow restricted settings চালু করে ফিরে এসে Notification access দিন।",
-                        color = Muted, style = MaterialTheme.typography.bodySmall
-                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text("Android 13 বা নতুন সংস্করণে sideload করা অ্যাপের জন্য এই অনুমতি Restricted settings হিসেবে আটকে থাকতে পারে। APK-এর উৎস যাচাই ও অ্যাপটিকে বিশ্বাস করার পরেই অনুমতি দিন:",
+                        color = Muted, style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(6.dp))
+                    Text("১. Open VELOZA app info চাপুন।\n২. ওপরের ⋮ মেনু খুলুন।\n৩. Allow restricted settings নির্বাচন করুন।\n৪. ফিরে এসে Open notification access settings চাপুন।\n৫. VELOZA চালু করে অনুমতি নিশ্চিত করুন।",
+                        color = Color.White, style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(6.dp))
+                    Text("Play Protect সতর্কতা দেখালে সেটি উপেক্ষা করবেন না। আগে APK-এর উৎস ও প্রকাশকের পরিচয় যাচাই করুন।",
+                        color = Muted, style = MaterialTheme.typography.bodySmall)
                 }
                 Spacer(Modifier.height(12.dp))
                 OutlinedButton(
@@ -500,15 +503,17 @@ private fun SettingsScreen() {
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(
                         onClick = {
-                            context.startActivity(
-                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}"))
-                            )
+                            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                android.net.Uri.parse("package:${context.packageName}")))
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Open VELOZA app info") }
                 }
             }
         }
+        Spacer(Modifier.height(14.dp))
+        Text("Downloads", fontWeight = FontWeight.SemiBold)
+        Text("Android Download Manager handles progress and completion notifications for supported direct media files.", color = Muted)
         Spacer(Modifier.height(14.dp))
         Text("Appearance", fontWeight = FontWeight.SemiBold)
         Text("Dark theme · Native Android", color = Muted)

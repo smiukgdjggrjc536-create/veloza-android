@@ -3,6 +3,7 @@ package com.veloza.app
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -31,23 +32,30 @@ private val PopupBlue = Color(0xFF2684FF)
 private val PopupMuted = Color(0xFFAEB4C2)
 
 class CapturePopupActivity : ComponentActivity() {
+    private var sharedText by mutableStateOf("")
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        sharedText = sharedTextFrom(intent)
         window.setBackgroundDrawableResource(android.R.color.transparent)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         window.setDimAmount(0.48f)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = PopupBlue, surface = PopupCard)) {
                 CapturePopup(
+                    initialUrl = sharedText,
                     onClose = { finish() },
-                    onDownload = { url ->
-                        val resolution = SourceResolver().resolve(url)
-                        if (resolution.action == SourceAction.DIRECT_DOWNLOAD) {
-                            runCatching { DownloadEngine.enqueue(this, url) }
-                                .onSuccess { finish() }
-                                .onFailure { errorMessage = it.message ?: "Download could not start." }
-                        } else {
-                            statusMessage = resolution.message
+                    onDownload = { rawUrl ->
+                        val result = SourceResolver().resolve(rawUrl)
+                        when (result.action) {
+                            SourceAction.DIRECT_DOWNLOAD -> runCatching {
+                                DownloadEngine.enqueue(this, result.directMediaUrl ?: rawUrl)
+                            }.fold(
+                                onSuccess = { "ডাউনলোড Android Download Manager-এ যোগ হয়েছে। Notification-এ অগ্রগতি দেখুন।" },
+                                onFailure = { it.message ?: "ডাউনলোড শুরু করা যায়নি।" }
+                            )
+                            SourceAction.OPEN_OFFICIAL_PROVIDER,
+                            SourceAction.INVALID_URL -> result.message
                         }
                     },
                     readClipboard = { readCopiedUrl() }
@@ -56,24 +64,33 @@ class CapturePopupActivity : ComponentActivity() {
         }
     }
 
-    private var errorMessage by mutableStateOf("")
-    private var statusMessage by mutableStateOf("")
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        sharedText = sharedTextFrom(intent)
+    }
+
+    private fun sharedTextFrom(intent: Intent?): String =
+        intent?.takeIf { it.action == Intent.ACTION_SEND }
+            ?.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
 
     private fun readCopiedUrl(): String {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val clip: ClipData? = clipboard.primaryClip
-        return clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+        return clip?.takeIf { it.itemCount > 0 }
+            ?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
     }
 }
 
 @Composable
 private fun CapturePopup(
+    initialUrl: String,
     onClose: () -> Unit,
-    onDownload: (String) -> Unit,
+    onDownload: (String) -> String,
     readClipboard: () -> String
 ) {
     val media by ActiveMediaStore.snapshot
-    var url by remember { mutableStateOf("") }
+    var url by remember(initialUrl) { mutableStateOf(initialUrl) }
     var feedback by remember { mutableStateOf("") }
     val resolution = remember(url) { if (url.isBlank()) null else SourceResolver().resolve(url) }
 
@@ -82,69 +99,70 @@ private fun CapturePopup(
         contentAlignment = Alignment.BottomCenter
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth().clickable(enabled = false) {}.padding(horizontal = 10.dp, vertical = 12.dp),
-            color = PopupBg,
-            shape = RoundedCornerShape(28.dp),
-            tonalElevation = 8.dp
+            modifier = Modifier.fillMaxWidth().clickable(enabled = false) {}
+                .padding(horizontal = 10.dp, vertical = 12.dp),
+            color = PopupBg, shape = RoundedCornerShape(28.dp), tonalElevation = 8.dp
         ) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.align(Alignment.CenterHorizontally).width(42.dp).height(4.dp).background(PopupMuted, RoundedCornerShape(8.dp)))
+                Box(Modifier.align(Alignment.CenterHorizontally).width(42.dp).height(4.dp)
+                    .background(PopupMuted, RoundedCornerShape(8.dp)))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("VELOZA", color = PopupBlue, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                         Text("QUICK DOWNLOAD", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     }
-                    IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, contentDescription = "Close", tint = PopupMuted) }
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Close", tint = PopupMuted)
+                    }
                 }
                 Surface(color = PopupCard, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp)) {
                         Text("NOW PLAYING", color = PopupMuted, style = MaterialTheme.typography.labelSmall)
                         Spacer(Modifier.height(5.dp))
-                        Text(media?.title ?: "No media details detected", color = Color.White, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            listOfNotNull(media?.appLabel, media?.artist).joinToString(" · ").ifBlank { "Play a video in YouTube or TikTok" },
-                            color = PopupMuted,
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                        Text(media?.title ?: "ভিডিওর লিংক শেয়ার করুন", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text(listOfNotNull(media?.appLabel, media?.artist).joinToString(" · ")
+                            .ifBlank { "YouTube / TikTok অথবা সরাসরি মিডিয়া লিংক" },
+                            color = PopupMuted, style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it; feedback = "" },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    placeholder = { Text("Paste a video or direct media link") },
+                    value = url, onValueChange = { url = it; feedback = "" },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    placeholder = { Text("ভিডিও লিংক পেস্ট করুন বা Share করুন") },
                     label = { Text("Video link") },
                     trailingIcon = {
                         IconButton(onClick = {
                             val copied = readClipboard()
-                            if (copied.isNotBlank()) { url = copied; feedback = "Clipboard link added." }
-                            else feedback = "No copied link found. Use Share → VELOZA from the video app."
+                            if (copied.isNotBlank()) { url = copied; feedback = "Clipboard link যোগ হয়েছে।" }
+                            else feedback = "কোনো লিংক পাওয়া যায়নি। ভিডিও থেকে Share → VELOZA ব্যবহার করুন।"
                         }) { Icon(Icons.Outlined.ContentPaste, contentDescription = "Paste link") }
                     },
                     shape = RoundedCornerShape(14.dp)
                 )
                 if (resolution != null) {
-                    Text(resolution.message, color = PopupMuted, style = MaterialTheme.typography.bodySmall)
+                    Surface(color = PopupCard, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(resolution.providerName, color = Color.White, fontWeight = FontWeight.SemiBold)
+                            Text(resolution.message, color = PopupMuted, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                 } else {
-                    Text(
-                        "Quick Settings can read the active media title when the player exposes it, but Android does not provide the video's download URL. Paste the link or use Share → VELOZA to identify supported download options.",
-                        color = PopupMuted,
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                    Text("ভিডিওতে Share চাপুন এবং VELOZA নির্বাচন করুন। Quick Settings Tile থেকেও এখানে লিংক পেস্ট করতে পারবেন।",
+                        color = PopupMuted, style = MaterialTheme.typography.bodySmall)
                 }
                 Button(
-                    onClick = { if (url.isNotBlank()) onDownload(url) else feedback = "Paste a video link first." },
-                    enabled = url.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth().height(54.dp),
-                    shape = RoundedCornerShape(18.dp)
+                    onClick = { feedback = if (url.isNotBlank()) onDownload(url) else "আগে ভিডিওর লিংক দিন।" },
+                    enabled = resolution?.action == SourceAction.DIRECT_DOWNLOAD,
+                    modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(18.dp)
                 ) {
                     Icon(Icons.Outlined.Download, contentDescription = null)
                     Spacer(Modifier.width(9.dp))
-                    Text("Continue to download")
+                    Text("Download Now")
                 }
                 if (feedback.isNotBlank()) Text(feedback, color = PopupMuted, style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Close panel", color = PopupMuted) }
+                TextButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    Text("Close panel", color = PopupMuted)
+                }
             }
         }
     }
