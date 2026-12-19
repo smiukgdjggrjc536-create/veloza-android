@@ -9,7 +9,7 @@ class VelozaTileService : TileService() {
         super.onStartListening()
         qsTile?.apply {
             label = "VELOZA"
-            contentDescription = "Open VELOZA Quick Capture"
+            contentDescription = "Open VELOZA quick download panel"
             state = Tile.STATE_INACTIVE
             updateTile()
         }
@@ -17,9 +17,8 @@ class VelozaTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        val launch = Intent(this, MainActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            putExtra(MainActivity.EXTRA_CAPTURE, true)
+        val launch = Intent(this, CapturePopupActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         startActivityAndCollapse(launch)
     }
