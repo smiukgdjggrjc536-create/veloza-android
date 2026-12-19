@@ -66,7 +66,7 @@ private fun VelozaApp(openCapture: Boolean, sharedLink: String?, onCaptureConsum
     var exitDialog by remember { mutableStateOf(false) }
     var captureSheet by remember { mutableStateOf(false) }
     var quality by remember { mutableStateOf("Best available") }
-    var audioOnly by remember { mutableStateOf(false) }
+    var audioOnly by remember { mutableStateOf(false) }\n    var incomingLink by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) { delay(1250); splash = false }
     LaunchedEffect(openCapture) {
@@ -98,7 +98,7 @@ private fun VelozaApp(openCapture: Boolean, sharedLink: String?, onCaptureConsum
         Box(Modifier.fillMaxSize().padding(padding)) {
             NavHost(nav, startDestination = "home") {
                 composable("home") { HomeScreen({ nav.navigate("add") }, { captureSheet = true }) }
-                composable("add") { AddScreen(sharedLink.orEmpty(), { nav.popBackStack() }, { nav.navigate("options") }) }
+                composable("add") { AddScreen(incomingLink, { nav.popBackStack() }, { nav.navigate("options") }) }
                 composable("options") { InfoScreen("Download options", "A source-specific, permitted resolver must confirm available formats before quality or audio options can be applied.", { nav.popBackStack() }, { nav.navigate("progress") }) }
                 composable("progress") { InfoScreen("Link status", "No download has started. A supported provider integration is required.", { nav.popBackStack() }, { nav.navigate("history") }, "View history") }
                 composable("history") { SimpleScreen("Your history", "Your saved items will appear here.") }
