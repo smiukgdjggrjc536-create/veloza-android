@@ -2,10 +2,14 @@ package com.veloza.app
 
 import android.app.Activity
 import android.content.Intent
+import android.content.Context
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -242,13 +246,26 @@ private fun VelozaApp(
     }
 }
 
+private fun hasNotificationAccess(context: Context): Boolean =
+    Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
+        ?.split(':')
+        ?.any { it.equals(context.packageName + "/com.veloza.app.VelozaMediaListenerService", ignoreCase = true) || it.startsWith(context.packageName + "/") }
+        == true
+
 @Composable
 private fun QuickCaptureSheet(onAddLink: () -> Unit) {
     val context = LocalContext.current
     val media by ActiveMediaStore.snapshot
-    val accessGranted = remember {
-        Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
-            ?.contains(context.packageName) == true
+    var accessGranted by remember { mutableStateOf(hasNotificationAccess(context)) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                accessGranted = hasNotificationAccess(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     Column(
         Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 22.dp).padding(bottom = 28.dp)
@@ -383,8 +400,13 @@ private fun AddScreen(initialUrl: String, onBack: () -> Unit) {
     val context = LocalContext.current
     var url by remember(initialUrl) { mutableStateOf(initialUrl) }
     var result by remember { mutableStateOf("") }
+    var showProviderDialog by remember { mutableStateOf(false) }
     val resolution = remember(url) { com.veloza.app.source.SourceResolver().resolve(url) }
     val directMedia = resolution.action == com.veloza.app.source.SourceAction.DIRECT_DOWNLOAD
+    LaunchedEffect(url) {
+        showProviderDialog = resolution.providerName == "TikTok" &&
+            resolution.action == com.veloza.app.source.SourceAction.OPEN_OFFICIAL_PROVIDER
+    }
 
     Page {
         TextButton(onClick = onBack) { Text("← Back") }
@@ -405,20 +427,46 @@ private fun AddScreen(initialUrl: String, onBack: () -> Unit) {
         if (directMedia) {
             Button(onClick = { result = runCatching { val id = DownloadEngine.enqueue(context, url); "ডাউনলোড শুরু হয়েছে। Android notification থেকে progress দেখুন। (ID: " + id + ")" }.getOrElse { "ডাউনলোড শুরু করা যায়নি: " + (it.message ?: "অজানা সমস্যা") } }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("↓  Download with VELOZA") }
         } else {
-            Button(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url.trim()))); result = "লিংকটি ব্রাউজারে খোলা হয়েছে। সাইটের অনুমোদিত download control ব্যবহার করুন।" }.onFailure { result = "Browser খোলা যায়নি: " + (it.message ?: "অজানা সমস্যা") } }, enabled = UrlValidator.isHttpUrl(url), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Open provider in browser") }
+            OutlinedButton(
+                onClick = { showProviderDialog = true },
+                enabled = UrlValidator.isHttpUrl(url),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
+            ) { Text(if (resolution.providerName == "TikTok") "View TikTok link status" else "View source status") }
         }
         if (result.isNotBlank()) { Spacer(Modifier.height(12.dp)); Text(result, color = Muted, style = MaterialTheme.typography.bodySmall) }
         Spacer(Modifier.height(12.dp))
         Text("শুধু নিজের বা ডাউনলোডের অনুমতি থাকা public media ব্যবহার করুন। VELOZA DRM, login wall বা private stream bypass করে না।", color = Muted, style = MaterialTheme.typography.labelSmall)
+    }
+    if (showProviderDialog) {
+        AlertDialog(
+            onDismissRequest = { showProviderDialog = false },
+            title = { Text("${resolution.providerName} link detected") },
+            text = {
+                Text(
+                    "এই build-এ ${resolution.providerName}-এর জন্য কার্যকর direct-download integration নেই। তাই VELOZA তোমাকে হঠাৎ করে অন্য অ্যাপে redirect করবে না এবং ভুয়া quality/download option দেখাবে না। অনুমোদিত downloader যুক্ত না হওয়া পর্যন্ত এই লিংকের download configuration পাওয়া যাচ্ছে না।"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showProviderDialog = false }) { Text("Close") }
+            }
+        )
     }
 }
 
 @Composable
 private fun SettingsScreen() {
     val context = LocalContext.current
-    val enabled = remember {
-        Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
-            ?.contains(context.packageName) == true
+    var enabled by remember { mutableStateOf(hasNotificationAccess(context)) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                enabled = hasNotificationAccess(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     Page {
         Text("Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
@@ -431,11 +479,29 @@ private fun SettingsScreen() {
                     if (enabled) "Notification access is enabled." else "Notification access is not enabled.",
                     color = Muted, style = MaterialTheme.typography.bodySmall
                 )
+                if (!enabled) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Android 13+ এ sideload করা APK-এর Notification Access প্রথমে Restricted setting হিসেবে আটকে যেতে পারে। শুধু APK ও developer-কে বিশ্বাস করলে Android App info > ⋮ > Allow restricted settings চালু করে ফিরে এসে Notification access দিন।",
+                        color = Muted, style = MaterialTheme.typography.bodySmall
+                    )
+                }
                 Spacer(Modifier.height(12.dp))
                 OutlinedButton(
                     onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
                     modifier = Modifier.fillMaxWidth()
-                ) { Text(if (enabled) "Manage notification access" else "Enable notification access") }
+                ) { Text(if (enabled) "Manage notification access" else "Open notification access settings") }
+                if (!enabled) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}"))
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Open VELOZA app info") }
+                }
             }
         }
         Spacer(Modifier.height(14.dp))
