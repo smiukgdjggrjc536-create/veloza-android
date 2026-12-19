@@ -69,7 +69,7 @@ class VelozaMediaListenerService : NotificationListenerService() {
 
     private fun publishBestSession(controllers: List<MediaController>? = null) {
         val sessions = controllers ?: runCatching {
-            mediaSessionManager.getActiveSessions(
+            sessionManager.getActiveSessions(
                 ComponentName(this, VelozaMediaListenerService::class.java)
             )
         }.getOrNull().orEmpty()
