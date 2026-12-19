@@ -40,10 +40,19 @@ jobs:
         run: gradle testDebugUnitTest
       - name: Build debug APK
         run: gradle assembleDebug
+      - name: Verify APK signature and package metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          apksigner verify --verbose --print-certs "$APK"
+          aapt dump badging "$APK" | tee /tmp/veloza-badging.txt
+          grep -q "package: name='com.veloza.app' versionCode='5' versionName='0.5.0'" /tmp/veloza-badging.txt
+          test -s "$APK"
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: veloza-debug-apk
+          name: veloza-0.5.0-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
