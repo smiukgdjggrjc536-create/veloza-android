@@ -4,6 +4,7 @@ import android.app.DownloadManager
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
+import java.net.URI
 import java.util.Locale
 
 /**
@@ -15,7 +16,7 @@ object DownloadEngine {
 
     fun isDirectMediaUrl(url: String): Boolean {
         if (!UrlValidator.isHttpUrl(url)) return false
-        val path = runCatching { Uri.parse(url.trim()).lastPathSegment }.getOrNull() ?: return false
+        val path = runCatching { URI(url.trim()).path?.substringAfterLast("/") }.getOrNull() ?: return false
         val extension = path.substringAfterLast('.', "").lowercase(Locale.ROOT)
         return extension in extensions
     }
