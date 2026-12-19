@@ -29,3 +29,6 @@ APK output: `app/build/outputs/apk/debug/app-debug.apk`.
 - `app/src/main/java/com/veloza/app` — Android application and Compose UI
 - `app/src/test` — JVM unit tests
 - `.github/workflows/android.yml` — automated build and APK artifact upload
+
+## CI note
+GitHub Actions uses the runner-provided Android SDK and publishes the debug APK as a workflow artifact.
