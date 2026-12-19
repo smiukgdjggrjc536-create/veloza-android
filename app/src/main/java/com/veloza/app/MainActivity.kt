@@ -36,7 +36,7 @@ private val Accent = Color(0xFFB45CFF)
 private val Muted = Color(0xFFAAA4B8)
 
 class MainActivity : ComponentActivity() {
-    private var openCapture by mutableStateOf(false)
+    private var openCapture by mutableStateOf(false)\n    private var sharedLink by mutableStateOf<String?>(null)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         openCapture = intent?.getBooleanExtra(EXTRA_CAPTURE, false) == true
@@ -57,7 +57,7 @@ private fun VelozaTheme(content: @Composable () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun VelozaApp(openCapture: Boolean, onCaptureConsumed: () -> Unit) {
+private fun VelozaApp(openCapture: Boolean, sharedLink: String?, onCaptureConsumed: () -> Unit, onSharedConsumed: () -> Unit) {
     val nav = rememberNavController()
     val activity = LocalContext.current as? Activity
     val entry by nav.currentBackStackEntryAsState()
@@ -98,7 +98,7 @@ private fun VelozaApp(openCapture: Boolean, onCaptureConsumed: () -> Unit) {
         Box(Modifier.fillMaxSize().padding(padding)) {
             NavHost(nav, startDestination = "home") {
                 composable("home") { HomeScreen({ nav.navigate("add") }, { captureSheet = true }) }
-                composable("add") { AddScreen({ nav.popBackStack() }, { nav.navigate("options") }) }
+                composable("add") { AddScreen(sharedLink.orEmpty(), { nav.popBackStack() }, { nav.navigate("options") }) }
                 composable("options") { InfoScreen("Download options", "A source-specific, permitted resolver must confirm available formats before quality or audio options can be applied.", { nav.popBackStack() }, { nav.navigate("progress") }) }
                 composable("progress") { InfoScreen("Link status", "No download has started. A supported provider integration is required.", { nav.popBackStack() }, { nav.navigate("history") }, "View history") }
                 composable("history") { SimpleScreen("Your history", "Your saved items will appear here.") }
