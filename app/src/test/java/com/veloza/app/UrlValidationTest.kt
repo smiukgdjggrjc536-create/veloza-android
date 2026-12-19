@@ -16,4 +16,11 @@ class UrlValidationTest {
         assertFalse(UrlValidator.isHttpUrl("https://"))
         assertFalse(UrlValidator.isHttpUrl("not a url"))
     }
+    @Test fun detectsDirectMediaFilesButNotProviderPages() {
+        assertTrue(DownloadEngine.isDirectMediaUrl("https://cdn.example.com/clip.mp4"))
+        assertTrue(DownloadEngine.isDirectMediaUrl("https://cdn.example.com/audio.m4a?token=abc"))
+        assertFalse(DownloadEngine.isDirectMediaUrl("https://example.com/watch?v=123"))
+        assertFalse(DownloadEngine.isDirectMediaUrl("https://example.com/clip.m3u8"))
+        assertFalse(DownloadEngine.isDirectMediaUrl("file:///sdcard/clip.mp4"))
+    }
 }
