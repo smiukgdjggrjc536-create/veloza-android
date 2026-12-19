@@ -32,3 +32,5 @@ APK output: `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## CI note
 GitHub Actions uses the runner-provided Android SDK and publishes the debug APK as a workflow artifact.
+
+The CI workflow is maintained on this development branch and is triggered by pushes and pull requests.
