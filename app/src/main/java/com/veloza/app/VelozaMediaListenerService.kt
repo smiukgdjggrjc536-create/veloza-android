@@ -2,12 +2,13 @@ package com.veloza.app
 
 import android.content.ComponentName
 import android.media.MediaMetadata
+import android.media.session.MediaSessionManager
 import android.media.session.MediaController
 import android.media.session.PlaybackState
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 
-class VelozaMediaListenerService : NotificationListenerService() {
+class VelozaMediaListenerService : NotificationListenerService() {\n    private val sessionManager: MediaSessionManager\n        get() = getSystemService(MediaSessionManager::class.java)
     private val callbacks = mutableMapOf<MediaController, MediaController.Callback>()
 
     override fun onListenerConnected() {
@@ -32,7 +33,7 @@ class VelozaMediaListenerService : NotificationListenerService() {
 
     private fun refreshSessions() {
         val sessions = runCatching {
-            mediaSessionManager.getActiveSessions(
+            sessionManager.getActiveSessions(
                 ComponentName(this, VelozaMediaListenerService::class.java)
             )
         }.getOrNull() ?: return
