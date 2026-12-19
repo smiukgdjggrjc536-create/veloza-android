@@ -185,8 +185,7 @@ private fun VelozaApp(
                 composable("add") {
                     AddScreen(
                         initialUrl = incomingLink,
-                        onBack = { nav.popBackStack() },
-                        onContinue = { nav.navigate("status") }
+                        onBack = { nav.popBackStack() }
                     )
                 }
                 composable("status") {
@@ -380,25 +379,36 @@ private fun HomeScreen(onAdd: () -> Unit, onQuick: () -> Unit) {
 }
 
 @Composable
-private fun AddScreen(initialUrl: String, onBack: () -> Unit, onContinue: () -> Unit) {
+private fun AddScreen(initialUrl: String, onBack: () -> Unit) {
+    val context = LocalContext.current
     var url by remember(initialUrl) { mutableStateOf(initialUrl) }
+    var result by remember { mutableStateOf("") }
+    val directMedia = DownloadEngine.isDirectMediaUrl(url)
+
     Page {
         TextButton(onClick = onBack) { Text("← Back") }
         Spacer(Modifier.height(16.dp))
         Text("Add a link", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Text("Paste or share a public media URL.", color = Muted)
+        Text("Share a public media link or paste a direct file URL.", color = Muted)
         Spacer(Modifier.height(22.dp))
-        OutlinedTextField(
-            value = url, onValueChange = { url = it }, modifier = Modifier.fillMaxWidth(),
-            label = { Text("Media URL") }, placeholder = { Text("https://…") }, singleLine = true
-        )
+        OutlinedTextField(value = url, onValueChange = { url = it; result = "" }, modifier = Modifier.fillMaxWidth(), label = { Text("Media URL") }, placeholder = { Text("https://…") }, singleLine = true)
         Spacer(Modifier.height(12.dp))
-        Text("DRM and access controls are never bypassed.", color = Muted, style = MaterialTheme.typography.bodySmall)
-        Spacer(Modifier.height(20.dp))
-        Button(
-            onClick = onContinue, modifier = Modifier.fillMaxWidth(),
-            enabled = UrlValidator.isHttpUrl(url), shape = RoundedCornerShape(14.dp)
-        ) { Text("Check link") }
+        Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp)) {
+                Text(if (!UrlValidator.isHttpUrl(url)) "WAITING FOR A VALID LINK" else if (directMedia) "DIRECT MEDIA FILE DETECTED" else "WEB PAGE / PROVIDER LINK", color = if (directMedia) Color(0xFF8CE6B8) else Muted, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(5.dp))
+                Text(if (directMedia) "এই URL একটি পরিচিত media-file extension ব্যবহার করছে। Android Download Manager দিয়ে ডাউনলোড করা যাবে।" else "এটি সরাসরি media file নয়। VELOZA browser-এ খুলবে; সাইটের নিজস্ব অনুমোদিত download option থাকলে সেটি ব্যবহার করুন।", color = Muted, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        if (directMedia) {
+            Button(onClick = { result = runCatching { val id = DownloadEngine.enqueue(context, url); "ডাউনলোড শুরু হয়েছে। Android notification থেকে progress দেখুন। (ID: " + id + ")" }.getOrElse { "ডাউনলোড শুরু করা যায়নি: " + (it.message ?: "অজানা সমস্যা") } }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("↓  Download with VELOZA") }
+        } else {
+            Button(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url.trim()))); result = "লিংকটি ব্রাউজারে খোলা হয়েছে। সাইটের অনুমোদিত download control ব্যবহার করুন।" }.onFailure { result = "Browser খোলা যায়নি: " + (it.message ?: "অজানা সমস্যা") } }, enabled = UrlValidator.isHttpUrl(url), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Open provider in browser") }
+        }
+        if (result.isNotBlank()) { Spacer(Modifier.height(12.dp)); Text(result, color = Muted, style = MaterialTheme.typography.bodySmall) }
+        Spacer(Modifier.height(12.dp))
+        Text("শুধু নিজের বা ডাউনলোডের অনুমতি থাকা public media ব্যবহার করুন। VELOZA DRM, login wall বা private stream bypass করে না।", color = Muted, style = MaterialTheme.typography.labelSmall)
     }
 }
 
