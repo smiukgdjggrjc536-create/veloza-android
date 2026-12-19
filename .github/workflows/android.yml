@@ -56,3 +56,43 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+      - name: Validate release signing secrets
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.VELOZA_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.VELOZA_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.VELOZA_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.VELOZA_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_BASE64" || { echo "::error::Missing VELOZA_KEYSTORE_BASE64"; exit 1; }
+          test -n "$STORE_PASSWORD" || { echo "::error::Missing VELOZA_STORE_PASSWORD"; exit 1; }
+          test -n "$KEY_ALIAS" || { echo "::error::Missing VELOZA_KEY_ALIAS"; exit 1; }
+          test -n "$KEY_PASSWORD" || { echo "::error::Missing VELOZA_KEY_PASSWORD"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/veloza-signing"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/veloza-signing/veloza-release.jks"
+          test -s "$RUNNER_TEMP/veloza-signing/veloza-release.jks"
+          keytool -list -keystore "$RUNNER_TEMP/veloza-signing/veloza-release.jks" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+      - name: Build signed release APK
+        env:
+          VELOZA_KEYSTORE_PATH: ${{ runner.temp }}/veloza-signing/veloza-release.jks
+          VELOZA_STORE_PASSWORD: ${{ secrets.VELOZA_STORE_PASSWORD }}
+          VELOZA_KEY_ALIAS: ${{ secrets.VELOZA_KEY_ALIAS }}
+          VELOZA_KEY_PASSWORD: ${{ secrets.VELOZA_KEY_PASSWORD }}
+        run: gradle assembleRelease
+      - name: Verify signed release APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/release/app-release.apk
+          test -s "$APK"
+          apksigner verify --verbose --print-certs "$APK"
+          aapt dump badging "$APK" | tee /tmp/veloza-release-badging.txt
+          grep -q "package: name='com.veloza.app' versionCode='5' versionName='0.5.0'" /tmp/veloza-release-badging.txt
+      - name: Upload signed release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: veloza-0.5.0-release-signed
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
