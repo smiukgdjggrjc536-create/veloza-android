@@ -17,8 +17,19 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        create("release") {
+            val keystorePath = System.getenv("VELOZA_KEYSTORE_PATH")
+            storeFile = if (keystorePath.isNullOrBlank()) file("missing-release-key.jks") else file(keystorePath)
+            storePassword = System.getenv("VELOZA_STORE_PASSWORD") ?: ""
+            keyAlias = System.getenv("VELOZA_KEY_ALIAS") ?: ""
+            keyPassword = System.getenv("VELOZA_KEY_PASSWORD") ?: ""
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
