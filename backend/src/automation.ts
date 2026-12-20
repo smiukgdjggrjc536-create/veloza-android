@@ -1,4 +1,3 @@
-import { launch } from "@cloudflare/playwright";
 import type { Env } from "./types";
 
 export async function testGemini(env:Env){
@@ -14,6 +13,7 @@ export async function testGemini(env:Env){
 
 export async function testBrowser(env:Env){
  if(!env.BROWSER) return {ok:false,configured:false,error:"BROWSER_BINDING_NOT_CONFIGURED"};
+ const { launch } = await import("@cloudflare/playwright");
  const browser=await launch(env.BROWSER);
  try{
   const page=await browser.newPage();
