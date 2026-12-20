@@ -101,7 +101,7 @@ private fun CapturePopup(
     var backendJob by remember { mutableStateOf<BackendJob?>(null) }
     var loading by remember { mutableStateOf(false) }
     val resolution = remember(url) { if (url.isBlank()) null else SourceResolver().resolve(url) }
-    val backendSource = when (resolution?.providerName) {
+    val knownBackendSource = when (resolution?.providerName) {
         "TikTok" -> "tiktok"
         "YouTube" -> "youtube"
         else -> null
@@ -167,13 +167,13 @@ private fun CapturePopup(
                     onClick = {
                         if (url.isBlank()) {
                             feedback = "আগে ভিডিওর লিংক দিন।"
-                        } else if (backendSource != null) {
+                        } else if (resolution != null && resolution.action != SourceAction.INVALID_URL) {
                             scope.launch {
                                 loading = true
-                                feedback = "Backend-এ ভিডিওর তথ্য চাওয়া হচ্ছে..."
+                                feedback = "Backend-এ provider খোঁজা হচ্ছে..."
                                 backendJob = null
                                 try {
-                                    val job = BackendApi.createJob(backendSource, url.trim())
+                                    val providerSource = knownBackendSource ?: BackendApi.findProviderSource(url.trim())\n                                    if (providerSource == null) { feedback = resolution.message; return@launch }\n                                    val job = BackendApi.createJob(providerSource, url.trim())
                                     backendJob = job
                                     feedback = when (job.status) {
                                         "awaiting_selection" -> if (job.options.isEmpty()) "কোনো format পাওয়া যায়নি।" else "যে format চান সেটি নির্বাচন করুন।"
