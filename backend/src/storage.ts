@@ -1,4 +1,4 @@
-import { S3Client, HeadBucketCommand, PutObjectCommand, DeleteObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, HeadBucketCommand, PutObjectCommand, DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import type { Env } from "./types";
 
@@ -56,4 +56,20 @@ export async function storeProviderMedia(env: Env, sourceUrl: string, jobId: str
 export async function deleteStoredObject(env: Env, key: string) {
   if (!key.startsWith("temporary/") || key.includes("..")) return;
   await s3For(env).send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }));
+}
+
+export async function listTemporaryObjects(env: Env, limit = 50) {
+  const client = s3For(env);
+  const result = await client.send(new ListObjectsV2Command({ Bucket: BUCKET, Prefix: "temporary/", MaxKeys: Math.min(100, Math.max(1, limit)) }));
+  return (result.Contents || []).map(item => ({
+    key: item.Key || "",
+    size: item.Size || 0,
+    lastModified: item.LastModified?.toISOString() || null
+  })).filter(item => item.key.startsWith("temporary/") && !item.key.includes(".."));
+}
+
+export async function createAdminDownloadUrl(env: Env, key: string) {
+  if (!key.startsWith("temporary/") || key.includes("..") || key.length > 512) throw new Error("INVALID_STORAGE_KEY");
+  const client = s3For(env);
+  return getSignedUrl(client, new GetObjectCommand({ Bucket: BUCKET, Key: key }), { expiresIn: 300 });
 }
