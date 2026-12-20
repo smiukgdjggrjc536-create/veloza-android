@@ -38,6 +38,10 @@ class MemoryDB {
           if(!this.adminCredential)this.adminCredential={password_hash:values[0],salt:values[1],iterations:values[2],updated_at:values[3]};
         } else if(sql.startsWith("UPDATE admin_credentials")) {
           this.adminCredential={password_hash:values[0],salt:values[1],iterations:values[2],updated_at:values[3]};
+        } else if(sql.startsWith("INSERT INTO providers")) {
+          const [source,display_name,endpoint,enabled,authorization_note,updated_at]=values;
+          if(this.providers.some(p=>p.source===source)) throw new Error("duplicate");
+          this.providers.push({source,display_name,endpoint,enabled,authorization_note,updated_at});
         } else if(sql.startsWith("INSERT INTO jobs")) {
           const [id,source,input_url,status,provider_job_id,options_json,created_at,updated_at,expires_at]=values;
           this.jobs.set(id,{id,source,input_url,status,provider_job_id,options_json,created_at,updated_at,expires_at});
@@ -103,7 +107,7 @@ describe("VELOZA Worker test-mode job flow",()=>{
     expect(selected.status).toBe(502);
     expect((await selected.json() as any).error).toBe("TEST_MEDIA_URL_NOT_CONFIGURED");
   });
-  it("creates a YouTube test job and rejects source mismatch",async()=>{
+  it("creates a YouTube test job and rejects unknown provider IDs",async()=>{
     const env=testEnv();
     const created=await worker.fetch(new Request("https://veloza.test/v1/jobs",{method:"POST",
       headers:{"content-type":"application/json"},body:JSON.stringify({source:"youtube",url:"https://youtu.be/demo123"})}),env);
@@ -148,7 +152,18 @@ describe("VELOZA Worker test-mode job flow",()=>{
     const bad=await worker.fetch(new Request("https://veloza.test/admin/providers/tiktok",{method:"PUT",headers,body:JSON.stringify({enabled:"yes"})}),env);
     expect(bad.status).toBe(400);
     const testModeWrite=await worker.fetch(new Request("https://veloza.test/admin/providers/tiktok",{method:"PUT",headers,body:JSON.stringify({enabled:true,endpoint:"https://api.example.com",authorizationNote:"authorized"})}),env);
-    expect(testModeWrite.status).toBe(200);expect((await testModeWrite.json() as any).enabled).toBe(false);
+    expect(testModeWrite.status).toBe(200);expect((await testModeWrite.json() as any).enabled).toBe(true);
+  });
+  it("adds an arbitrary provider through the authenticated admin route and exposes it to job creation",async()=>{
+    const env=testEnv();
+    const login=await worker.fetch(new Request("https://veloza.test/admin/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:"temporary-bootstrap-password"})}),env);
+    const session:any=await login.json();const headers={"content-type":"application/json",authorization:"Bearer "+session.token};
+    const added=await worker.fetch(new Request("https://veloza.test/admin/providers",{method:"POST",headers,body:JSON.stringify({source:"instagram",displayName:"Instagram",endpoint:"https://api.example.com/resolve",authorizationNote:"Authorized test endpoint"})}),env);
+    expect(added.status).toBe(201);
+    const listed=await worker.fetch(new Request("https://veloza.test/v1/providers"),env);
+    expect((await listed.json() as any).providers.some((p:any)=>p.source==="instagram")).toBe(true);
+    const job=await worker.fetch(new Request("https://veloza.test/v1/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({source:"instagram",url:"https://www.instagram.com/reel/example/"})}),env);
+    expect(job.status).toBe(201);
   });
   it("rate-limits repeated incorrect administrator passwords",async()=>{
     const env=testEnv();
