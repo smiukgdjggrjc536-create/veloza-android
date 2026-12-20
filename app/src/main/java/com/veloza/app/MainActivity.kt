@@ -124,7 +124,7 @@ private fun VelozaApp(
         if (!sharedLink.isNullOrBlank()) {
             incomingLink = sharedLink
             splash = false
-            nav.navigate("add") { launchSingleTop = true }
+            captureSheet = true
             onSharedConsumed()
         }
     }
@@ -237,7 +237,9 @@ private fun VelozaApp(
             dragHandle = { BottomSheetDefaults.DragHandle(color = Muted) }
         ) {
             QuickCaptureSheet(
-                onAddLink = {
+                initialLink = incomingLink,
+                onAddLink = { link ->
+                    incomingLink = link
                     captureSheet = false
                     nav.navigate("add")
                 }
@@ -258,16 +260,18 @@ private fun hasNotificationAccess(context: Context): Boolean {
 }
 
 @Composable
-private fun QuickCaptureSheet(onAddLink: () -> Unit) {
+private fun QuickCaptureSheet(initialLink: String, onAddLink: (String) -> Unit) {
     val context = LocalContext.current
     val media by ActiveMediaStore.snapshot
+    var link by remember(initialLink) { mutableStateOf(initialLink) }
+    var downloadFeedback by remember { mutableStateOf("") }
+    val resolution = remember(link) { com.veloza.app.source.SourceResolver().resolve(link) }
+    val directMedia = resolution.action == com.veloza.app.source.SourceAction.DIRECT_DOWNLOAD
     var accessGranted by remember { mutableStateOf(hasNotificationAccess(context)) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                accessGranted = hasNotificationAccess(context)
-            }
+            if (event == Lifecycle.Event.ON_RESUME) accessGranted = hasNotificationAccess(context)
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -294,7 +298,7 @@ private fun QuickCaptureSheet(onAddLink: () -> Unit) {
                     Text("ACTIVE MEDIA", color = Muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
                     Surface(color = if (media != null) Color(0xFF174A37) else Color(0xFF3A3045), shape = RoundedCornerShape(50)) {
                         Text(
-                            if (media != null) "DETECTED" else "WAITING",
+                            if (media != null) "DETECTED" else "NOT EXPOSED",
                             color = if (media != null) Color(0xFF8CE6B8) else Muted,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                             style = MaterialTheme.typography.labelSmall
@@ -307,41 +311,77 @@ private fun QuickCaptureSheet(onAddLink: () -> Unit) {
                     Text(listOfNotNull(media!!.artist, media!!.appLabel).joinToString(" · "), color = Muted, style = MaterialTheme.typography.bodySmall)
                     if (media!!.isPlaying) Text("Playing now", color = Color(0xFF8CE6B8), style = MaterialTheme.typography.labelSmall)
                 } else {
-                    Text("এখন কোনো প্রকাশিত media session পাওয়া যায়নি।", fontWeight = FontWeight.Medium)
-                    Text("সব অ্যাপ media metadata প্রকাশ করে না। ভিডিওর আসল download URL এখানে স্বয়ংক্রিয়ভাবে পাওয়া যায় না।", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    Text("এই প্লেয়ার MediaSession তথ্য প্রকাশ করেনি।", fontWeight = FontWeight.Medium)
+                    Text("TikTok-এর কিছু ভিডিওতে এটি স্বাভাবিক। Share → VELOZA ব্যবহার করুন; শুধু Notification Access দিয়ে ভিডিওর আসল URL পাওয়া যায় না।",
+                        color = Muted, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
 
-        Spacer(Modifier.height(16.dp))
-        if (!accessGranted) {
-            Text("Enable media detection", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(
-                "কিছু অ্যাপের title ও playback তথ্য শনাক্ত করতে Notification Access চালু করুন। VELOZA অন্য নোটিফিকেশনের লেখা সংরক্ষণ করে না।",
-                color = Muted, style = MaterialTheme.typography.bodySmall
-            )
+        Spacer(Modifier.height(14.dp))
+        OutlinedTextField(
+            value = link,
+            onValueChange = { link = it; downloadFeedback = "" },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("Media link") },
+            placeholder = { Text("TikTok / YouTube / direct file URL") },
+            shape = RoundedCornerShape(14.dp)
+        )
+
+        if (link.isNotBlank()) {
             Spacer(Modifier.height(10.dp))
-            Button(
-                onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
-                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)
-            ) { Text("Grant notification access") }
-        } else {
-            Text("FORMAT OPTIONS", color = Muted, style = MaterialTheme.typography.labelMedium)
-            Spacer(Modifier.height(8.dp))
             Surface(color = PanelRaised, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    "Quality ও Audio অপশন কেবল source সত্যিকারের downloadable formats দিলে দেখানো হবে। এই media session থেকে এখনো কোনো অনুমোদিত format পাওয়া যায়নি।",
-                    Modifier.padding(14.dp), color = Muted, style = MaterialTheme.typography.bodySmall
-                )
+                Column(Modifier.padding(14.dp)) {
+                    Text(
+                        if (directMedia) "DIRECT MEDIA FILE DETECTED" else "${resolution.providerName.uppercase()} LINK DETECTED",
+                        color = if (directMedia) Color(0xFF8CE6B8) else Muted,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(5.dp))
+                    Text(resolution.message, color = Muted, style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
+
         Spacer(Modifier.height(14.dp))
-        Button(onClick = onAddLink, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-            Text("Paste or share a media link")
+        if (!accessGranted) {
+            Text("Media title detection is optional", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text("Notification Access ছাড়া Share link ও supported direct file ব্যবহার করা যায়।", color = Muted, style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)
+            ) { Text("Open notification access settings") }
+        }
+
+        if (directMedia) {
+            Spacer(Modifier.height(10.dp))
+            Button(
+                onClick = {
+                    downloadFeedback = runCatching {
+                        val id = DownloadEngine.enqueue(context, resolution.directMediaUrl ?: link)
+                        "ডাউনলোড শুরু হয়েছে। Notification-এ অগ্রগতি দেখুন। (ID: $id)"
+                    }.getOrElse { it.message ?: "ডাউনলোড শুরু করা যায়নি।" }
+                },
+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)
+            ) { Text("Download Now") }
+        } else {
+            Spacer(Modifier.height(10.dp))
+            Button(
+                onClick = { onAddLink(link) },
+                enabled = link.isNotBlank() && resolution.action != com.veloza.app.source.SourceAction.INVALID_URL,
+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)
+            ) { Text(if (link.isBlank()) "Paste or share a media link" else "View link details") }
+        }
+        if (downloadFeedback.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(downloadFeedback, color = Muted, style = MaterialTheme.typography.bodySmall)
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            "Quick Capture শনাক্তকরণে সাহায্য করে; এটি নিজে থেকে অন্য অ্যাপের private stream পড়তে পারে না।",
+            "Quick Capture অন্য অ্যাপের private stream বা অপ্রকাশিত ভিডিও URL পড়তে পারে না। শুধু অনুমোদিত ও সমর্থিত ফাইল ডাউনলোড করা যাবে।",
             color = Muted, style = MaterialTheme.typography.labelSmall
         )
     }
