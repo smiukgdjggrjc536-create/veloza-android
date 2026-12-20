@@ -119,6 +119,17 @@ describe("VELOZA Worker test-mode job flow",()=>{
     const admin=await worker.fetch(new Request("https://veloza.test/admin"),env);
     expect(admin.status).toBe(200);expect(admin.headers.get("cache-control")).toBe("no-store");
   });
+  it("returns job overview only to an authenticated administrator",async()=>{
+    const env=testEnv();
+    const denied=await worker.fetch(new Request("https://veloza.test/admin/overview"),env);
+    expect(denied.status).toBe(401);
+    const login=await worker.fetch(new Request("https://veloza.test/admin/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:"temporary-bootstrap-password"})}),env);
+    const session:any=await login.json();
+    const response=await worker.fetch(new Request("https://veloza.test/admin/overview",{headers:{authorization:"Bearer "+session.token}}),env);
+    expect(response.status).toBe(200);
+    const data:any=await response.json();
+    expect(data.total).toBe(0);expect(data.recent).toEqual([]);
+  });
   it("protects admin configuration and validates provider updates",async()=>{
     const env=testEnv();
     const denied=await worker.fetch(new Request("https://veloza.test/admin/config"),env);
