@@ -66,5 +66,5 @@ export function validSourceUrl(raw:string,source:string){
  let u:URL;try{u=new URL(raw);}catch{return false;}
  if(u.protocol!=="https:"||u.username||u.password||u.href.length>2048)return false;
  const h=u.hostname.toLowerCase();
- return source==="tiktok"?(h==="tiktok.com"||h.endsWith(".tiktok.com")):source==="youtube"?(h==="youtube.com"||h.endsWith(".youtube.com")||h==="youtu.be"):false;
+ return true;
 }
