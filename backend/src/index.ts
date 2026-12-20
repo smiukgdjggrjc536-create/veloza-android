@@ -2,6 +2,7 @@ import type { Env, Source } from "./types";
 import { json, now, makeId, makeToken, validToken, readJson, validSourceUrl, isTestMode, allowedEndpoint, hashAdminPassword, verifyAdminPassword } from "./security";
 import { resolveJob, selectOption } from "./providers";
 import { checkFilebase, deleteStoredObject, listTemporaryObjects, createAdminDownloadUrl } from "./storage";
+import { testGemini, testBrowser, adapterCatalog } from "./automation";
 const sourceOk=(s:string):s is Source=>s==="tiktok"||s==="youtube";
 async function recordAdminLoginFailure(env:Env,ipHash:string){
   const timestamp=Date.now();
@@ -49,6 +50,13 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
     return json({token:await makeToken(env,credential.updated_at)});
   }
   if(!await validToken(env,req)) return json({error:"UNAUTHORIZED"},401);
+  if(url.pathname==="/admin/automation"&&req.method==="GET") return json({gemini:{configured:!!env.GEMINI_API_KEY,model:env.GEMINI_MODEL||"gemini-2.5-flash"},browser:{configured:!!env.BROWSER,engine:"Cloudflare Browser Run / Playwright"},adapters:adapterCatalog});
+  if(url.pathname==="/admin/automation/gemini-test"&&req.method==="POST") {
+    try { return json(await testGemini(env)); } catch(e) { return json({ok:false,error:e instanceof Error?e.message:"GEMINI_TEST_FAILED"},502); }
+  }
+  if(url.pathname==="/admin/automation/browser-test"&&req.method==="POST") {
+    try { return json(await testBrowser(env)); } catch(e) { return json({ok:false,error:e instanceof Error?e.message:"BROWSER_TEST_FAILED"},502); }
+  }
   if(url.pathname==="/admin/password"&&req.method==="POST") {
     const body=await readJson(req,4096);
     if(typeof body.currentPassword!=="string"||typeof body.newPassword!=="string") return json({error:"PASSWORD_FIELDS_REQUIRED"},400);
