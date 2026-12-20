@@ -1,5 +1,6 @@
 name: VELOZA backend CI
 on:
+  workflow_dispatch:
   push:
     branches: [backend]
     paths:
