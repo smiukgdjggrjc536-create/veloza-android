@@ -1,6 +1,7 @@
 import type { Env, Source } from "./types";
 import { json, now, makeId, makeToken, validToken, readJson, validSourceUrl, isTestMode, allowedEndpoint, hashAdminPassword, verifyAdminPassword } from "./security";
 import { resolveJob, selectOption } from "./providers";
+import { checkFilebase, deleteStoredObject } from "./storage";
 const sourceOk=(s:string):s is Source=>s==="tiktok"||s==="youtube";
 async function recordAdminLoginFailure(env:Env,ipHash:string){
   const timestamp=Date.now();
@@ -61,6 +62,10 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
     await env.DB.prepare("UPDATE admin_credentials SET password_hash=?,salt=?,iterations=?,updated_at=? WHERE id=1")
       .bind(hashed.passwordHash,hashed.salt,hashed.iterations,updatedAt).run();
     return json({ok:true,message:"ADMIN_PASSWORD_UPDATED"});
+  }
+  if(url.pathname==="/admin/storage"&&req.method==="GET") {
+    try { const status=await checkFilebase(env); return json({ok:true,...status}); }
+    catch(e) { return json({ok:false,error:e instanceof Error?e.message:"FILEBASE_CHECK_FAILED"},503); }
   }
   if(url.pathname==="/admin/overview"&&req.method==="GET") {
     const [counts,recent]=await Promise.all([
@@ -142,7 +147,8 @@ async function publicRoutes(req:Request,env:Env,url:URL) {
       const result=await selectOption(env,row.source as Source,row,body.optionId);
       await env.DB.prepare("UPDATE jobs SET status='ready',selected_option_id=?,result_url=?,updated_at=? WHERE id=?")
         .bind(body.optionId,result.downloadUrl,now(),row.id).run();
-      return json({jobId:row.id,status:"ready",downloadUrl:result.downloadUrl,expiresAt:result.expiresAt,testMode:result.testMode});
+      if(result.objectKey) await env.DB.prepare("UPDATE jobs SET result_object_key=? WHERE id=?").bind(result.objectKey,row.id).run();
+      return json({jobId:row.id,status:"ready",downloadUrl:result.downloadUrl,expiresAt:result.expiresAt,testMode:result.testMode,stored:!!result.objectKey});
     } catch(e) { return json({error:e instanceof Error?e.message:"SELECTION_FAILED"},502); }
   }
   if(parts.length===4&&parts[1]==="v1"&&parts[2]==="jobs"&&req.method==="GET") {
@@ -157,7 +163,15 @@ async function publicRoutes(req:Request,env:Env,url:URL) {
   }
   return json({error:"NOT_FOUND"},404);
 }
-export default { async fetch(req:Request,env:Env):Promise<Response> {
+export default { async scheduled(_event:ScheduledEvent,env:Env,ctx:ExecutionContext) {
+  ctx.waitUntil((async()=>{
+    const expired=await env.DB.prepare("SELECT id,result_object_key FROM jobs WHERE expires_at<=? AND result_object_key IS NOT NULL LIMIT 100").bind(now()).all<any>();
+    for(const row of expired.results||[]) {
+      try { await deleteStoredObject(env,row.result_object_key); await env.DB.prepare("UPDATE jobs SET result_object_key=NULL,result_url=NULL WHERE id=?").bind(row.id).run(); }
+      catch { /* keep the key so the next scheduled run retries cleanup */ }
+    }
+  })());
+}, async fetch(req:Request,env:Env):Promise<Response> {
   const url=new URL(req.url);
   try {
     if(req.method==="OPTIONS") return new Response(null,{status:204,headers:{"access-control-allow-origin":"*","access-control-allow-methods":"GET,POST,PUT,OPTIONS","access-control-allow-headers":"content-type,authorization"}});
