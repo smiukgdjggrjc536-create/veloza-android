@@ -8,7 +8,7 @@ export function isTestMode(env: Env) { return env.TEST_MODE === "true"; }
 export async function hmac(secret: string, value: string) {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), {name:"HMAC",hash:"SHA-256"}, false, ["sign"]);
   const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value));
-  return btoa(String.fromCharCode(...new Uint8Array(sig))).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");
+  return btoa(String.fromCharCode(...new Uint8Array(sig))).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
 }
 export async function makeToken(env: Env) {
   const exp = Math.floor(Date.now()/1000)+60*60*4, nonce=makeId();
@@ -17,7 +17,7 @@ export async function makeToken(env: Env) {
 export async function validToken(env: Env, req: Request) {
   const raw=req.headers.get("authorization")||"", token=raw.startsWith("Bearer ")?raw.slice(7):"";
   const [exp,nonce,sig]=token.split(".");
-  if(!exp||!nonce||!sig||!/^\\d+$/.test(exp)||Number(exp)<Math.floor(Date.now()/1000)||Number(exp)>Math.floor(Date.now()/1000)+60*60*4+60) return false;
+  if(!exp||!nonce||!sig||!Number.isSafeInteger(Number(exp))||String(Number(exp))!==exp||Number(exp)<Math.floor(Date.now()/1000)||Number(exp)>Math.floor(Date.now()/1000)+60*60*4+60) return false;
   const expected=await hmac(env.TOKEN_SECRET,exp+"."+nonce);
   if(expected.length!==sig.length) return false;
   let diff=0; for(let i=0;i<expected.length;i++) diff|=expected.charCodeAt(i)^sig.charCodeAt(i);
@@ -26,7 +26,7 @@ export async function validToken(env: Env, req: Request) {
 export function allowedEndpoint(raw: string, env: Env) {
   const u=new URL(raw), hosts=(env.PROVIDER_HOST_ALLOWLIST||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
   if(u.protocol!=="https:" || !hosts.includes(u.hostname.toLowerCase()) || u.username || u.password) throw new Error("PROVIDER_HOST_NOT_ALLOWED");
-  return u.toString().replace(/\\/$/,"");
+  return u.toString().endsWith("/")?u.toString().slice(0,-1):u.toString();
 }
 export async function readJson(req: Request, maxBytes=16384): Promise<any> {
   const length=Number(req.headers.get("content-length")||0);

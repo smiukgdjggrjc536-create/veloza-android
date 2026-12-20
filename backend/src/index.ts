@@ -1,6 +1,6 @@
 import type { Env, Source } from "./types";
 import { json, now, makeId, makeToken, validToken, readJson, validSourceUrl, isTestMode } from "./security";
-import { getProvider, resolveJob, selectOption } from "./providers";
+import { resolveJob, selectOption } from "./providers";
 const sourceOk=(s:string):s is Source=>s==="tiktok"||s==="youtube";
 async function adminRoutes(req:Request,env:Env,url:URL) {
   if(url.pathname==="/admin/login"&&req.method==="POST") {
@@ -15,10 +15,11 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
     for(const r of rows.results||[]) out[r.source]={displayName:r.display_name,endpoint:r.endpoint||"",enabled:!!r.enabled,authorizationNote:r.authorization_note||""};
     return json({testMode:isTestMode(env),providers:out});
   }
-  const match=url.pathname.match(/^\\/admin\\/providers\\/(tiktok|youtube)$/);
-  if(match&&req.method==="PUT") {
-    const source=match[1] as Source,body=await readJson(req,8192);
+  const parts=url.pathname.split("/");
+  if(parts.length===4&&parts[1]==="admin"&&parts[2]==="providers"&&(parts[3]==="tiktok"||parts[3]==="youtube")&&req.method==="PUT") {
+    const source=parts[3] as Source,body=await readJson(req,8192);
     if(typeof body.enabled!=="boolean") return json({error:"INVALID_ENABLED_VALUE"},400);
+    if(!isTestMode(env)) return json({error:"LIVE_PROVIDER_CONFIGURATION_REQUIRES_LAUNCH_SETUP"},409);
     await env.DB.prepare("UPDATE providers SET endpoint=NULL,enabled=0,authorization_note=?,updated_at=? WHERE source=?")
       .bind(String(body.authorizationNote||"Test configuration; real provider activation is a launch-stage task."),now(),source).run();
     return json({ok:true,source,enabled:false,note:"Provider settings are bypassed while TEST_MODE is enabled."});
@@ -48,9 +49,9 @@ async function publicRoutes(req:Request,env:Env,url:URL) {
       return json({jobId,status:"awaiting_selection",options:resolved.options,testMode:resolved.testMode},201);
     } catch(e) { return json({error:e instanceof Error?e.message:"PROVIDER_ERROR"},502); }
   }
-  const select=url.pathname.match(/^\\/v1\\/jobs\\/([\\w-]+)\\/select$/);
-  if(select&&req.method==="POST") {
-    const row=await env.DB.prepare("SELECT * FROM jobs WHERE id=?").bind(select[1]).first<any>();
+  const parts=url.pathname.split("/");
+  if(parts.length===5&&parts[1]==="v1"&&parts[2]==="jobs"&&parts[4]==="select"&&req.method==="POST") {
+    const row=await env.DB.prepare("SELECT * FROM jobs WHERE id=?").bind(parts[3]).first<any>();
     if(!row) return json({error:"JOB_NOT_FOUND"},404);
     if(row.status!=="awaiting_selection") return json({error:"JOB_NOT_SELECTABLE"},409);
     const body=await readJson(req,4096),options=JSON.parse(row.options_json||"[]");
@@ -62,9 +63,8 @@ async function publicRoutes(req:Request,env:Env,url:URL) {
       return json({jobId:row.id,status:"ready",downloadUrl:result.downloadUrl,expiresAt:result.expiresAt,testMode:result.testMode});
     } catch(e) { return json({error:e instanceof Error?e.message:"SELECTION_FAILED"},502); }
   }
-  const jm=url.pathname.match(/^\\/v1\\/jobs\\/([\\w-]+)$/);
-  if(jm&&req.method==="GET") {
-    const row=await env.DB.prepare("SELECT id,source,status,options_json,error_code,expires_at,selected_option_id FROM jobs WHERE id=?").bind(jm[1]).first<any>();
+  if(parts.length===4&&parts[1]==="v1"&&parts[2]==="jobs"&&req.method==="GET") {
+    const row=await env.DB.prepare("SELECT id,source,status,options_json,error_code,expires_at,selected_option_id FROM jobs WHERE id=?").bind(parts[3]).first<any>();
     if(!row) return json({error:"JOB_NOT_FOUND"},404);
     return json({jobId:row.id,source:row.source,status:row.status,options:row.options_json?JSON.parse(row.options_json):[],selectedOptionId:row.selected_option_id,errorCode:row.error_code,expiresAt:row.expires_at});
   }
