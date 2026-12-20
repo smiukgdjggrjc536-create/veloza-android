@@ -62,6 +62,15 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
       .bind(hashed.passwordHash,hashed.salt,hashed.iterations,updatedAt).run();
     return json({ok:true,message:"ADMIN_PASSWORD_UPDATED"});
   }
+  if(url.pathname==="/admin/overview"&&req.method==="GET") {
+    const [counts,recent]=await Promise.all([
+      env.DB.prepare("SELECT status,COUNT(*) AS count FROM jobs GROUP BY status").all<any>(),
+      env.DB.prepare("SELECT id,source,status,created_at,updated_at,expires_at,error_code FROM jobs ORDER BY created_at DESC LIMIT 50").all<any>()
+    ]);
+    const totals:Record<string,number>={processing:0,awaiting_selection:0,ready:0,unsupported:0,failed:0};
+    for(const row of counts.results||[]) totals[row.status]=Number(row.count)||0;
+    return json({totals,total:Object.values(totals).reduce((a,b)=>a+b,0),recent:recent.results||[]});
+  }
   if(url.pathname==="/admin/config"&&req.method==="GET") {
     const rows=await env.DB.prepare("SELECT source,display_name,endpoint,enabled,authorization_note FROM providers").all<any>();
     const out:Record<string,unknown>={};
