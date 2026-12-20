@@ -4,7 +4,8 @@ CREATE TABLE IF NOT EXISTS providers (
   endpoint TEXT,
   enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
   authorization_note TEXT,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  url_hosts TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS jobs (
   id TEXT PRIMARY KEY,
