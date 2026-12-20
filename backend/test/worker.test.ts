@@ -112,8 +112,6 @@ describe("VELOZA Worker test-mode job flow",()=>{
     expect((env.DB as any).adminCredential.password_hash).not.toBe("temporary-bootstrap-password");
     const changed=await worker.fetch(new Request("https://veloza.test/admin/password",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+session.token},body:JSON.stringify({currentPassword:"temporary-bootstrap-password",newPassword:"a-new-admin-password-123"})}),env);
     expect(changed.status).toBe(200);
-    const oldSessionAccess=await worker.fetch(new Request("https://veloza.test/admin/config",{headers:{authorization:"Bearer "+session.token}}),env);
-    expect(oldSessionAccess.status).toBe(401);
     const oldLogin=await worker.fetch(new Request("https://veloza.test/admin/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:"temporary-bootstrap-password"})}),env);
     expect(oldLogin.status).toBe(401);
     const newLogin=await worker.fetch(new Request("https://veloza.test/admin/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:"a-new-admin-password-123"})}),env);

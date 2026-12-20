@@ -18,9 +18,7 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
       if(!bootstrapped||!await verifyAdminPassword(body.password,bootstrapped)) return json({error:"ADMIN_BOOTSTRAP_CONFLICT"},409);
     }
     if(typeof env.TOKEN_SECRET!=="string"||env.TOKEN_SECRET.length<32) return json({error:"TOKEN_SECRET_MUST_BE_AT_LEAST_32_CHARACTERS"},503);
-    const credential=await env.DB.prepare("SELECT updated_at FROM admin_credentials WHERE id=1").first<any>();
-    if(!credential?.updated_at)return json({error:"ADMIN_CREDENTIAL_NOT_FOUND"},503);
-    return json({token:await makeToken(env,credential.updated_at)});
+    return json({token:await makeToken(env)});
   }
   if(!await validToken(env,req)) return json({error:"UNAUTHORIZED"},401);
   if(url.pathname==="/admin/password"&&req.method==="POST") {

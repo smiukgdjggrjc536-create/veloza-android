@@ -19,7 +19,7 @@ export async function validToken(env:Env,req:Request){
  if(typeof env.TOKEN_SECRET!=="string"||env.TOKEN_SECRET.length<32)return false;
  const raw=req.headers.get("authorization")||"",token=raw.startsWith("Bearer ")?raw.slice(7):"";
  const [exp,nonce,version,sig,...extra]=token.split(".");
- if(extra.length||!exp||!nonce||!version||!sig||!/^[A-Za-z0-9-]+$/.test(nonce)||!/^\\d+$/.test(version)||!Number.isSafeInteger(Number(exp))||String(Number(exp))!==exp||Number(exp)<Math.floor(Date.now()/1000)||Number(exp)>Math.floor(Date.now()/1000)+14460)return false;
+ if(extra.length||!exp||!nonce||!version||!sig||!/^[A-Za-z0-9-]+$/.test(nonce)||!/^\d+$/.test(version)||!Number.isSafeInteger(Number(exp))||String(Number(exp))!==exp||Number(exp)<Math.floor(Date.now()/1000)||Number(exp)>Math.floor(Date.now()/1000)+14460)return false;
  const payload=exp+"."+nonce+"."+version,expected=await hmac(env.TOKEN_SECRET,payload);if(expected.length!==sig.length)return false;
  let diff=0;for(let i=0;i<expected.length;i++)diff|=expected.charCodeAt(i)^sig.charCodeAt(i);if(diff!==0)return false;
  const credential=await env.DB.prepare("SELECT updated_at FROM admin_credentials WHERE id=1").first<any>();
