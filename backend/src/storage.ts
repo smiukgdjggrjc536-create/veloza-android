@@ -1,4 +1,4 @@
-import { S3Client, HeadBucketCommand, PutObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, HeadBucketCommand, PutObjectCommand, DeleteObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import type { Env } from "./types";
 
@@ -43,7 +43,7 @@ export async function storeProviderMedia(env: Env, sourceUrl: string, jobId: str
       Metadata: { "veloza-job-id": jobId, "expires-at": new Date(Date.now() + 30 * 60 * 1000).toISOString() }
     }));
     const expiresIn = 600;
-    const downloadUrl = await getSignedUrl(client, new (await import("@aws-sdk/client-s3")).GetObjectCommand({
+    const downloadUrl = await getSignedUrl(client, new GetObjectCommand({
       Bucket: BUCKET, Key: key, ResponseContentType: actualType
     }), { expiresIn });
     return { key, downloadUrl, expiresAt: new Date(Date.now() + expiresIn * 1000).toISOString(), contentType: actualType, size: length };
