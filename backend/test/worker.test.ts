@@ -75,9 +75,9 @@ describe("VELOZA Worker test-mode job flow",()=>{
     const data:any=await created.json();
     expect(data.status).toBe("awaiting_selection");
     expect(data.testMode).toBe(true);
-    expect(data.options.some((o:any)=>o.id==="test-1080-mp4")).toBe(true);
+    expect(data.options.some((o:any)=>o.id==="test-sample-video")).toBe(true);
     const selected=await worker.fetch(new Request("https://veloza.test/v1/jobs/"+data.jobId+"/select",{method:"POST",
-      headers:{"content-type":"application/json"},body:JSON.stringify({optionId:"test-1080-mp4"})}),env);
+      headers:{"content-type":"application/json"},body:JSON.stringify({optionId:"test-sample-video"})}),env);
     expect(selected.status).toBe(200);
     const delivery:any=await selected.json();
     expect(delivery.status).toBe("ready");
@@ -85,7 +85,7 @@ describe("VELOZA Worker test-mode job flow",()=>{
     const status=await worker.fetch(new Request("https://veloza.test/v1/jobs/"+data.jobId),env);
     const state:any=await status.json();
     expect(state.status).toBe("ready");
-    expect(state.selectedOptionId).toBe("test-1080-mp4");
+    expect(state.selectedOptionId).toBe("test-sample-video");
   });
   it("cancels a pending job",async()=>{
     const env=testEnv();
@@ -103,7 +103,7 @@ describe("VELOZA Worker test-mode job flow",()=>{
       headers:{"content-type":"application/json"},body:JSON.stringify({source:"tiktok",url:"https://www.tiktok.com/@demo/video/789"})}),env);
     const data:any=await created.json();
     const selected=await worker.fetch(new Request("https://veloza.test/v1/jobs/"+data.jobId+"/select",{method:"POST",
-      headers:{"content-type":"application/json"},body:JSON.stringify({optionId:"test-1080-mp4"})}),env);
+      headers:{"content-type":"application/json"},body:JSON.stringify({optionId:"test-sample-video"})}),env);
     expect(selected.status).toBe(502);
     expect((await selected.json() as any).error).toBe("TEST_MEDIA_URL_NOT_CONFIGURED");
   });
@@ -120,7 +120,7 @@ describe("VELOZA Worker test-mode job flow",()=>{
     const env=testEnv();
     const created=await worker.fetch(new Request("https://veloza.test/v1/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({source:"tiktok",url:"https://www.tiktok.com/@demo/video/456"})}),env);
     const data:any=await created.json();const job=(env.DB as any).jobs.get(data.jobId);job.expires_at="2000-01-01T00:00:00.000Z";
-    const selected=await worker.fetch(new Request("https://veloza.test/v1/jobs/"+data.jobId+"/select",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({optionId:"test-1080-mp4"})}),env);
+    const selected=await worker.fetch(new Request("https://veloza.test/v1/jobs/"+data.jobId+"/select",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({optionId:"test-sample-video"})}),env);
     expect(selected.status).toBe(410);expect((await selected.json() as any).error).toBe("JOB_EXPIRED");
     const status=await worker.fetch(new Request("https://veloza.test/v1/jobs/"+data.jobId),env);const state:any=await status.json();
     expect(state.status).toBe("failed");expect(state.errorCode).toBe("JOB_EXPIRED");
