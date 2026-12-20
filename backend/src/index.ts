@@ -1,5 +1,5 @@
 import type { Env, Source } from "./types";
-import { json, now, makeId, makeToken, validToken, readJson, validSourceUrl, isTestMode } from "./security";
+import { json, now, makeId, makeToken, validToken, readJson, validSourceUrl, isTestMode, allowedEndpoint } from "./security";
 import { resolveJob, selectOption } from "./providers";
 const sourceOk=(s:string):s is Source=>s==="tiktok"||s==="youtube";
 async function adminRoutes(req:Request,env:Env,url:URL) {
@@ -19,10 +19,15 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
   if(parts.length===4&&parts[1]==="admin"&&parts[2]==="providers"&&(parts[3]==="tiktok"||parts[3]==="youtube")&&req.method==="PUT") {
     const source=parts[3] as Source,body=await readJson(req,8192);
     if(typeof body.enabled!=="boolean") return json({error:"INVALID_ENABLED_VALUE"},400);
-    if(!isTestMode(env)) return json({error:"LIVE_PROVIDER_CONFIGURATION_REQUIRES_LAUNCH_SETUP"},409);
-    await env.DB.prepare("UPDATE providers SET endpoint=NULL,enabled=0,authorization_note=?,updated_at=? WHERE source=?")
-      .bind(String(body.authorizationNote||"Test configuration; real provider activation is a launch-stage task."),now(),source).run();
-    return json({ok:true,source,enabled:false,note:"Provider settings are bypassed while TEST_MODE is enabled."});
+    if(isTestMode(env)) return json({ok:true,source,enabled:false,note:"Provider settings are bypassed while TEST_MODE is enabled."});
+    let endpoint:string|null=null;
+    try { endpoint=body.endpoint?allowedEndpoint(String(body.endpoint),env):null; }
+    catch(e) { return json({error:e instanceof Error?e.message:"INVALID_PROVIDER_ENDPOINT"},400); }
+    const note=String(body.authorizationNote||"").trim();
+    if(body.enabled&&(!endpoint||!note)) return json({error:!endpoint?"ENDPOINT_REQUIRED":"AUTHORIZATION_NOTE_REQUIRED"},400);
+    await env.DB.prepare("UPDATE providers SET endpoint=?,enabled=?,authorization_note=?,updated_at=? WHERE source=?")
+      .bind(endpoint,body.enabled?1:0,note,now(),source).run();
+    return json({ok:true,source,enabled:body.enabled});
   }
   return json({error:"NOT_FOUND"},404);
 }
