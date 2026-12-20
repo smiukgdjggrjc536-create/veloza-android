@@ -4,8 +4,9 @@ compatibility_date = "2026-12-20"
 workers_dev = true
 
 [vars]
-ENVIRONMENT = "prototype"
+ENVIRONMENT = "test"
 PUBLIC_APP_NAME = "VELOZA"
+TEST_MODE = "true"
 
 [[d1_databases]]
 binding = "DB"

@@ -1,38 +1,20 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>VELOZA Backend Control</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VELOZA Backend Control</title>
 <style>
-:root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#0b1018;color:#edf2f8}
-body{max-width:860px;margin:36px auto;padding:0 18px}h1{letter-spacing:.04em}
-.card{background:#131d2a;border:1px solid #26364a;border-radius:16px;padding:20px;margin:16px 0}
-label{display:block;font-size:13px;color:#aebed0;margin:12px 0 6px}
-input,textarea{box-sizing:border-box;width:100%;padding:12px;border-radius:9px;border:1px solid #35485e;background:#0b1420;color:#fff}
-button{padding:11px 16px;border:0;border-radius:9px;background:#7cc4ff;color:#06111c;font-weight:700;margin-top:14px}
-small,.muted{color:#9fb0c3}.status{margin-top:12px;white-space:pre-wrap}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:650px){.grid{grid-template-columns:1fr}}
-</style></head>
-<body>
-<h1>VELOZA <span class="muted">/ Backend Control</span></h1>
-<p class="muted">Provider configuration for authorized API integrations only.</p>
-<section class="card" id="login">
-<h2>Administrator sign-in</h2>
-<label>Admin password</label><input id="password" type="password" autocomplete="current-password">
-<button onclick="login()">Sign in</button><div class="status" id="loginStatus"></div>
-</section>
-<section class="card" id="settings" hidden>
-<h2>Source providers</h2>
-<p class="muted">Paste an official provider API endpoint, not a public downloader webpage. Saving a URL does not create permission or turn a website into an API.</p>
-<div class="grid">
-<div><h3>TikTok</h3><label>API endpoint (HTTPS)</label><input id="tiktokEndpoint" placeholder="https://api.authorized-provider.example/v1/resolve"><label><input id="tiktokEnabled" type="checkbox" style="width:auto"> Enable TikTok adapter</label><label>Authorization / contract note</label><textarea id="tiktokNote" rows="3"></textarea><button onclick="save('tiktok')">Save TikTok</button></div>
-<div><h3>YouTube</h3><label>API endpoint (HTTPS)</label><input id="youtubeEndpoint" placeholder="https://api.authorized-provider.example/v1/resolve"><label><input id="youtubeEnabled" type="checkbox" style="width:auto"> Enable YouTube adapter</label><label>Authorization / rights note</label><textarea id="youtubeNote" rows="3"></textarea><button onclick="save('youtube')">Save YouTube</button></div>
-</div><div class="status" id="status"></div><button onclick="logout()">Sign out</button>
-</section>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#0b1018;color:#edf2f8}body{max-width:860px;margin:32px auto;padding:0 16px}
+.card{background:#131d2a;border:1px solid #26364a;border-radius:14px;padding:20px;margin:16px 0}label{display:block;margin:12px 0 6px;color:#b7c6d6}
+input,textarea{box-sizing:border-box;width:100%;padding:11px;border-radius:8px;border:1px solid #35485e;background:#0b1420;color:white}
+button{padding:11px 16px;border:0;border-radius:8px;background:#7cc4ff;color:#06111c;font-weight:700;margin-top:12px}.muted{color:#9fb0c3}.status{white-space:pre-wrap;margin-top:12px}
+</style></head><body><h1>VELOZA / Backend Control</h1>
+<p class="muted">Development dashboard · Test mode uses simulated provider responses and sample media.</p>
+<section class="card" id="login"><h2>Administrator sign-in</h2><label>Password</label><input id="password" type="password" autocomplete="current-password"><button id="loginButton">Sign in</button><div id="loginStatus" class="status"></div></section>
+<section class="card" id="settings" hidden><h2>Provider status</h2><p id="mode" class="muted"></p><p>TikTok and YouTube test adapters are controlled by the Worker TEST_MODE setting. Live provider configuration is a separate launch-stage task.</p>
+<div id="providerList"></div><button id="logoutButton">Sign out</button><div id="status" class="status"></div></section>
 <script>
-let token='';
-async function login(){const r=await fetch('/admin/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password:document.getElementById('password').value})});const d=await r.json();if(!r.ok){loginStatus.textContent=d.error||'Login failed';return}token=d.token;login.hidden=false;document.getElementById('login').hidden=true;await load()}
-async function load(){const r=await fetch('/admin/config',{headers:{authorization:'Bearer '+token}});const d=await r.json();for(const s of ['tiktok','youtube']){document.getElementById(s+'Endpoint').value=d[s]?.endpoint||'';document.getElementById(s+'Enabled').checked=!!d[s]?.enabled;document.getElementById(s+'Note').value=d[s]?.authorizationNote||''}}
-async function save(s){const payload={endpoint:document.getElementById(s+'Endpoint').value,enabled:document.getElementById(s+'Enabled').checked,authorizationNote:document.getElementById(s+'Note').value};const r=await fetch('/admin/providers/'+s,{method:'PUT',headers:{'content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify(payload)});const d=await r.json();status.textContent=r.ok?s+' saved':(d.error||'Save failed')}
-function logout(){token='';document.getElementById('settings').hidden=true;document.getElementById('login').hidden=false}
+let token="";
+const el=id=>document.getElementById(id);
+el("loginButton").addEventListener("click",login);el("logoutButton").addEventListener("click",logout);
+async function login(){el("loginStatus").textContent="Signing in…";try{const r=await fetch("/admin/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:el("password").value})});const d=await r.json();if(!r.ok)throw Error(d.error||"Login failed");token=d.token;el("login").hidden=true;el("settings").hidden=false;await load()}catch(e){el("loginStatus").textContent=e.message}}
+async function load(){const r=await fetch("/admin/config",{headers:{authorization:"Bearer "+token}});const d=await r.json();if(!r.ok)throw Error(d.error||"Unable to load configuration");el("mode").textContent="Current mode: "+(d.testMode?"TEST":"LIVE");el("providerList").replaceChildren();for(const source of ["tiktok","youtube"]){const p=d.providers[source]||{};const row=document.createElement("p");row.textContent=source.toUpperCase()+": "+(d.testMode?"Test adapter active":(p.enabled?"Live provider enabled":"Live provider disabled"));el("providerList").append(row)}}
+function logout(){token="";el("settings").hidden=true;el("login").hidden=false;el("password").value=""}
 </script></body></html>
