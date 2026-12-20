@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS providers (
 );
 CREATE TABLE IF NOT EXISTS jobs (
   id TEXT PRIMARY KEY,
-  source TEXT NOT NULL CHECK(source IN ('tiktok','youtube')),
+  source TEXT NOT NULL CHECK(length(source) BETWEEN 2 AND 40),
   input_url TEXT NOT NULL,
   status TEXT NOT NULL CHECK(status IN ('processing','awaiting_selection','ready','unsupported','failed')),
   provider_job_id TEXT,
