@@ -113,7 +113,7 @@ describe("VELOZA Worker test-mode job flow",()=>{
       headers:{"content-type":"application/json"},body:JSON.stringify({source:"youtube",url:"https://youtu.be/demo123"})}),env);
     expect(created.status).toBe(201);
     const invalid=await worker.fetch(new Request("https://veloza.test/v1/jobs",{method:"POST",
-      headers:{"content-type":"application/json"},body:JSON.stringify({source:"tiktok",url:"https://youtu.be/demo123"})}),env);
+      headers:{"content-type":"application/json"},body:JSON.stringify({source:"not-registered",url:"https://youtu.be/demo123"})}),env);
     expect(invalid.status).toBe(400);
   });
   it("expires jobs and blocks selection after expiry",async()=>{
