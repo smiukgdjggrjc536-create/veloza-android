@@ -2,6 +2,10 @@ name = "veloza-backend"
 main = "src/index.ts"
 compatibility_date = "2026-12-20"
 workers_dev = true
+compatibility_flags = ["nodejs_compat"]
+
+[triggers]
+crons = ["*/15 * * * *"]
 
 [vars]
 ENVIRONMENT = "test"
