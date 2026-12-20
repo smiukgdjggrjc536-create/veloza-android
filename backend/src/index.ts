@@ -1,7 +1,7 @@
 import type { Env, Source } from "./types";
 import { json, now, makeId, makeToken, validToken, readJson, validSourceUrl, isTestMode, allowedEndpoint, hashAdminPassword, verifyAdminPassword } from "./security";
 import { resolveJob, selectOption } from "./providers";
-import { checkFilebase, deleteStoredObject } from "./storage";
+import { checkFilebase, deleteStoredObject, listTemporaryObjects, createAdminDownloadUrl } from "./storage";
 const sourceOk=(s:string):s is Source=>s==="tiktok"||s==="youtube";
 async function recordAdminLoginFailure(env:Env,ipHash:string){
   const timestamp=Date.now();
@@ -62,6 +62,25 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
     await env.DB.prepare("UPDATE admin_credentials SET password_hash=?,salt=?,iterations=?,updated_at=? WHERE id=1")
       .bind(hashed.passwordHash,hashed.salt,hashed.iterations,updatedAt).run();
     return json({ok:true,message:"ADMIN_PASSWORD_UPDATED"});
+  }
+  if(url.pathname==="/admin/storage/objects"&&req.method==="GET") {
+    const objects=await listTemporaryObjects(env,50);
+    return json({objects});
+  }
+  if(url.pathname==="/admin/storage/download"&&req.method==="POST") {
+    const body=await readJson(req,2048);
+    if(typeof body.key!=="string") return json({error:"STORAGE_KEY_REQUIRED"},400);
+    try { return json({downloadUrl:await createAdminDownloadUrl(env,body.key),expiresIn:300}); }
+    catch(e) { return json({error:e instanceof Error?e.message:"STORAGE_DOWNLOAD_FAILED"},400); }
+  }
+  if(url.pathname==="/admin/storage/delete"&&req.method==="POST") {
+    const body=await readJson(req,2048);
+    if(typeof body.key!=="string"||!body.key.startsWith("temporary/")||body.key.includes("..")||body.key.length>512) return json({error:"INVALID_STORAGE_KEY"},400);
+    try {
+      await deleteStoredObject(env,body.key);
+      await env.DB.prepare("UPDATE jobs SET result_object_key=NULL,result_url=NULL WHERE result_object_key=?").bind(body.key).run();
+      return json({ok:true});
+    } catch(e) { return json({error:e instanceof Error?e.message:"STORAGE_DELETE_FAILED"},502); }
   }
   if(url.pathname==="/admin/storage"&&req.method==="GET") {
     try { const status=await checkFilebase(env); return json({ok:true,...status}); }
@@ -183,7 +202,7 @@ export default { async scheduled(_event:ScheduledEvent,env:Env,ctx:ExecutionCont
       res=await env.ASSETS.fetch(new Request(assetUrl,req));
     } else res=await publicRoutes(req,env,url);
     const headers=new Headers(res.headers);
-    headers.set("access-control-allow-origin","*");headers.set("access-control-allow-methods","GET,POST,PUT,OPTIONS");headers.set("access-control-allow-headers","content-type,authorization");
+    headers.set("access-control-allow-origin","*");headers.set("access-control-allow-methods","GET,POST,PUT,DELETE,OPTIONS");headers.set("access-control-allow-headers","content-type,authorization");
     headers.set("x-content-type-options","nosniff");headers.set("referrer-policy","no-referrer");headers.set("x-frame-options","DENY");
     if(url.pathname==="/"||url.pathname==="/admin"||url.pathname==="/admin/"){
       headers.set("cache-control","no-store");
