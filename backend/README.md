@@ -4,7 +4,7 @@ Cloudflare Worker API, D1 job metadata, provider routing and an administrator da
 
 ## Current development mode
 
-The repository is configured with `TEST_MODE=true`. In this mode TikTok and YouTube URL formats are accepted and the complete job flow is exercised through a built-in deterministic test adapter. It returns clearly labelled TEST SAMPLE options and a configured sample media URL; it does not claim that the sample file is the media from the submitted social URL. No provider authorization configuration is required to run these tests.
+The repository is configured with `TEST_MODE=true`. In this mode TikTok and YouTube URL formats are accepted and the complete job flow is exercised through a built-in deterministic test adapter. It returns clearly labelled TEST SAMPLE options and a sample media URL configured through the `TEST_MEDIA_URL` Worker variable. The URL is never inferred or silently replaced with a built-in external sample; if it is missing, test selection fails with `TEST_MEDIA_URL_NOT_CONFIGURED`. The sample file is not represented as media from the submitted social URL. No provider authorization configuration is required to run these tests.
 
 ## Administrator access
 
@@ -26,7 +26,7 @@ For an existing D1 database, apply `migrations/0002_admin_credentials.sql` befor
 
 ## Provider contract for live mode
 
-The Worker POSTs `{"url","jobId"}` to the configured HTTPS endpoint. The provider responds with `{"status":"ready","options":[{"id","label","mimeType","estimatedBytes"}],"providerJobId":"..."}`. Selection is POSTed to `<endpoint>/select` with `{"providerJobId","optionId","jobId"}`; the provider must return a short-lived HTTPS delivery URL for media it is authorized to provide.
+The Worker POSTs `{"url","jobId"}` to the configured HTTPS endpoint. The provider responds with `{"status":"ready","options":[{"id","label","mimeType","estimatedBytes"}],"providerJobId":"..." }`. Selection is POSTed to `<endpoint>/select` with `{"providerJobId","optionId","jobId"}`; the provider must return a short-lived HTTPS delivery URL for media it is authorized to provide.
 
 Live provider endpoints must be HTTPS and their hostnames must be listed in the `PROVIDER_HOST_ALLOWLIST` Worker secret. Returned media delivery URLs must also be HTTPS and use a hostname listed in the `DELIVERY_HOST_ALLOWLIST` Worker secret. Public Android requests cannot supply provider endpoints. Job records expire after 30 minutes; expired jobs are marked failed with `JOB_EXPIRED` and cannot be selected.
 
@@ -34,7 +34,7 @@ Live provider endpoints must be HTTPS and their hostnames must be listed in the 
 
 1. Create Cloudflare D1 database and R2 bucket.
 2. Replace `database_id` in `wrangler.toml`.
-3. Set Worker secrets `ADMIN_PASSWORD` and `TOKEN_SECRET` (and provider host allowlists for live mode).
+3. Set Worker secrets `ADMIN_PASSWORD` and `TOKEN_SECRET` (and provider host allowlists for live mode); set `TEST_MEDIA_URL` as a Worker variable when using test mode.
 4. Apply schema: `wrangler d1 execute veloza-db --file=./schema.sql` (new DB), or apply the migration for an existing DB.
 5. Deploy from this directory with `wrangler deploy`.
 

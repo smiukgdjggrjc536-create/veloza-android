@@ -17,7 +17,8 @@ export async function resolveJob(env:Env,source:Source,inputUrl:string,jobId:str
 }
 export async function selectOption(env:Env,source:Source,job:any,optionId:string){
  if(isTestMode(env)&&String(job.provider_job_id||"").startsWith("test:")){
-  const sample=env.TEST_MEDIA_URL||"https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4";
+  const sample=env.TEST_MEDIA_URL;
+  if(typeof sample!=="string"||!sample.trim())throw new Error("TEST_MEDIA_URL_NOT_CONFIGURED");
   if(!validDeliveryUrl(sample,env))throw new Error("INVALID_DELIVERY_URL");
   return{downloadUrl:sample,expiresAt:new Date(Date.now()+600000).toISOString(),testMode:true};
  }

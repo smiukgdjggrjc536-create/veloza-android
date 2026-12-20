@@ -49,7 +49,7 @@ function testEnv() {
     ADMIN_PASSWORD:"temporary-bootstrap-password",TOKEN_SECRET:"unit-test-secret-with-at-least-32-characters"} as unknown as Env;
 }
 describe("VELOZA Worker test-mode job flow",()=>{
-  it("creates a TikTok test job, returns options, and delivers the selected sample",async()=>{
+  it("creates a TikTok test job, returns options, and delivers the configured sample",async()=>{
     const env=testEnv();
     const created=await worker.fetch(new Request("https://veloza.test/v1/jobs",{method:"POST",
       headers:{"content-type":"application/json"},body:JSON.stringify({source:"tiktok",url:"https://www.tiktok.com/@demo/video/123"})}),env);
@@ -68,6 +68,17 @@ describe("VELOZA Worker test-mode job flow",()=>{
     const state:any=await status.json();
     expect(state.status).toBe("ready");
     expect(state.selectedOptionId).toBe("test-1080-mp4");
+  });
+  it("fails closed when no test media URL is configured",async()=>{
+    const env=testEnv();
+    delete (env as any).TEST_MEDIA_URL;
+    const created=await worker.fetch(new Request("https://veloza.test/v1/jobs",{method:"POST",
+      headers:{"content-type":"application/json"},body:JSON.stringify({source:"tiktok",url:"https://www.tiktok.com/@demo/video/789"})}),env);
+    const data:any=await created.json();
+    const selected=await worker.fetch(new Request("https://veloza.test/v1/jobs/"+data.jobId+"/select",{method:"POST",
+      headers:{"content-type":"application/json"},body:JSON.stringify({optionId:"test-1080-mp4"})}),env);
+    expect(selected.status).toBe(502);
+    expect((await selected.json() as any).error).toBe("TEST_MEDIA_URL_NOT_CONFIGURED");
   });
   it("creates a YouTube test job and rejects source mismatch",async()=>{
     const env=testEnv();
