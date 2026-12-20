@@ -20,3 +20,6 @@ database_id = "7cb10adf-9c67-4441-8d3a-6c7b35850361"
 [assets]
 directory = "./public"
 binding = "ASSETS"
+
+[browser]
+binding = "BROWSER"
