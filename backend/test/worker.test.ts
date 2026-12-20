@@ -83,6 +83,13 @@ describe("VELOZA Worker test-mode job flow",()=>{
     expect(state.status).toBe("ready");
     expect(state.selectedOptionId).toBe("test-1080-mp4");
   });
+  it("cancels a pending job",async()=>{
+    const env=testEnv();
+    const created=await worker.fetch(new Request("https://veloza.test/v1/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({source:"tiktok",url:"https://www.tiktok.com/@demo/video/555"})}),env);
+    const data:any=await created.json();
+    const cancelled=await worker.fetch(new Request("https://veloza.test/v1/jobs/"+data.jobId+"/cancel",{method:"POST"}),env);
+    expect(cancelled.status).toBe(200);expect((await cancelled.json() as any).status).toBe("cancelled");
+  });
   it("fails closed when no test media URL is configured",async()=>{
     const env=testEnv();
     delete (env as any).TEST_MEDIA_URL;
