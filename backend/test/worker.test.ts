@@ -166,6 +166,15 @@ describe("VELOZA Worker test-mode job flow",()=>{
     const oversized=await worker.fetch(new Request("https://veloza.test/admin/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:"x".repeat(5000)})}),env);
     expect(oversized.status).toBe(413);
   });
+  it("protects Filebase object management endpoints",async()=>{
+    const env=testEnv();
+    const list=await worker.fetch(new Request("https://veloza.test/admin/storage/objects"),env);
+    expect(list.status).toBe(401);
+    const download=await worker.fetch(new Request("https://veloza.test/admin/storage/download",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({key:"temporary/test.mp4"})}),env);
+    expect(download.status).toBe(401);
+    const remove=await worker.fetch(new Request("https://veloza.test/admin/storage/delete",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({key:"temporary/test.mp4"})}),env);
+    expect(remove.status).toBe(401);
+  });
   it("returns health and provider mode",async()=>{
     const env=testEnv();
     const health=await worker.fetch(new Request("https://veloza.test/health"),env);
