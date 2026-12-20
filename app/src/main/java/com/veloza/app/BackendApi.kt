@@ -8,11 +8,11 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 data class BackendOption(val id:String,val label:String,val mimeType:String,val estimatedBytes:Long?)
-data class BackendJob(val jobId:String,val status:String,val options:List<BackendOption>,val errorCode:String?)
+data class BackendJob(val jobId:String,val status:String,val options:List<BackendOption>,val errorCode:String?)\ndata class BackendProvider(val source:String,val name:String,val enabled:Boolean,val urlHosts:List<String>)
 
 object BackendApi {
     private const val BASE_URL="https://veloza-backend.manikmia13151555.workers.dev"
-    suspend fun createJob(source:String,videoUrl:String):BackendJob=withContext(Dispatchers.IO){
+    suspend fun findProviderSource(videoUrl:String):String?=withContext(Dispatchers.IO){\n        val host=runCatching{java.net.URI(videoUrl).host?.lowercase()}.getOrNull()?:return@withContext null\n        val data=request("/v1/providers","GET",null);val providers=data.optJSONArray("providers")?:JSONArray()\n        for(i in 0 until providers.length()){val p=providers.optJSONObject(i)?:continue;if(!p.optBoolean("enabled"))continue\n            val hosts=p.optString("urlHosts").split(",").map{it.trim().lowercase()}.filter{it.isNotBlank()}\n            if(hosts.any{host==it||host.endsWith("."+it)})return@withContext p.optString("source").takeIf{it.isNotBlank()}\n        };null\n    }\n    suspend fun createJob(source:String,videoUrl:String):BackendJob=withContext(Dispatchers.IO){
         parseJob(request("/v1/jobs","POST",JSONObject().put("source",source).put("url",videoUrl)))
     }
     suspend fun selectOption(jobId:String,optionId:String):String=withContext(Dispatchers.IO){
