@@ -3,7 +3,7 @@ import { json, now, makeId, makeToken, validToken, readJson, validSourceUrl, isT
 import { resolveJob, selectOption } from "./providers";
 import { checkFilebase, deleteStoredObject, listTemporaryObjects, createAdminDownloadUrl } from "./storage";
 import { testGemini, testBrowser, adapterCatalog } from "./automation";
-const sourceOk=(s:string):s is Source=>s==="tiktok"||s==="youtube";
+const sourceOk=(s:string):s is Source=>/^[a-z0-9][a-z0-9_-]{1,39}$/.test(s);
 async function recordAdminLoginFailure(env:Env,ipHash:string){
   const timestamp=Date.now();
   await env.DB.prepare(`INSERT INTO admin_login_attempts(ip_hash,window_started_at,attempts,blocked_until) VALUES(?,?,1,0)
@@ -151,6 +151,8 @@ async function publicRoutes(req:Request,env:Env,url:URL) {
   if(url.pathname==="/v1/jobs"&&req.method==="POST") {
     const body=await readJson(req),source=String(body.source||""),input=String(body.url||"");
     if(!sourceOk(source)) return json({error:"UNSUPPORTED_SOURCE"},400);
+    const provider=await env.DB.prepare("SELECT enabled FROM providers WHERE source=?").bind(source).first<any>();
+    if(!provider) return json({error:"UNSUPPORTED_SOURCE"},400);
     if(!validSourceUrl(input,source)) return json({error:"INVALID_URL_OR_SOURCE_MISMATCH"},400);
     const jobId=makeId(),created=now(),expires=new Date(Date.now()+30*60*1000).toISOString();
     try {
@@ -216,7 +218,7 @@ export default { async scheduled(_event:ScheduledEvent,env:Env,ctx:ExecutionCont
   const url=new URL(req.url);
   try {
     if(req.method==="OPTIONS") return new Response(null,{status:204,headers:{"access-control-allow-origin":"*","access-control-allow-methods":"GET,POST,PUT,OPTIONS","access-control-allow-headers":"content-type,authorization"}});
-    const isAdminApi=url.pathname==="/admin/login"||url.pathname==="/admin/password"||url.pathname==="/admin/config"||url.pathname==="/admin/overview"||url.pathname.startsWith("/admin/storage")||url.pathname.startsWith("/admin/providers/")||url.pathname.startsWith("/admin/automation");
+    const isAdminApi=url.pathname==="/admin/login"||url.pathname==="/admin/password"||url.pathname==="/admin/config"||url.pathname==="/admin/overview"||url.pathname==="/admin/providers"||url.pathname.startsWith("/admin/storage")||url.pathname.startsWith("/admin/providers/")||url.pathname.startsWith("/admin/automation");
     let res:Response;
     if(isAdminApi) res=await adminRoutes(req,env,url);
     else if((url.pathname==="/"||url.pathname==="/admin"||url.pathname==="/admin/")&&req.method==="GET") {
