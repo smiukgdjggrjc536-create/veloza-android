@@ -6,7 +6,7 @@ class MemoryDB {
   jobs = new Map<string, any>();
   adminCredential:any=null;
   loginAttempts:any=null;
-  providers = [
+  providers: Array<{source:string;display_name:string;enabled:number;endpoint?:string|null;authorization_note?:string|null;updated_at?:string}> = [
     {source:"tiktok",display_name:"TikTok",enabled:0},
     {source:"youtube",display_name:"YouTube",enabled:0}
   ];
