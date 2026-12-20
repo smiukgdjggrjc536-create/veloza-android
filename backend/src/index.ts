@@ -104,9 +104,9 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
     return json({totals,total:Object.values(totals).reduce((a,b)=>a+b,0),recent:recent.results||[]});
   }
   if(url.pathname==="/admin/config"&&req.method==="GET") {
-    const rows=await env.DB.prepare("SELECT source,display_name,endpoint,enabled,authorization_note FROM providers").all<any>();
+    const rows=await env.DB.prepare("SELECT source,display_name,endpoint,enabled,authorization_note,url_hosts FROM providers").all<any>();
     const out:Record<string,unknown>={};
-    for(const r of rows.results||[]) out[r.source]={displayName:r.display_name,endpoint:r.endpoint||"",enabled:!!r.enabled,authorizationNote:r.authorization_note||""};
+    for(const r of rows.results||[]) out[r.source]={displayName:r.display_name,endpoint:r.endpoint||"",enabled:!!r.enabled,authorizationNote:r.authorization_note||"",urlHosts:r.url_hosts||""};
     return json({testMode:isTestMode(env),providers:out});
   }
   if(url.pathname==="/admin/providers"&&req.method==="POST") {
@@ -120,7 +120,7 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
     const note=typeof body.authorizationNote==="string"?body.authorizationNote.trim():"";
     if(note.length>500) return json({error:"AUTHORIZATION_NOTE_TOO_LONG"},400);
     try {
-      await env.DB.prepare("INSERT INTO providers(source,display_name,endpoint,enabled,authorization_note,updated_at) VALUES(?,?,?, ?,?,?)").bind(source,displayName,endpoint,body.enabled===false?0:1,note,now()).run();
+      await env.DB.prepare("INSERT INTO providers(source,display_name,endpoint,enabled,authorization_note,updated_at,url_hosts) VALUES(?,?,?,?,?,?,?)").bind(source,displayName,endpoint,body.enabled===false?0:1,note,now(),String(body.urlHosts||"").trim()).run();
     } catch { return json({error:"PROVIDER_ID_ALREADY_EXISTS"},409); }
     return json({ok:true,source,displayName,enabled:body.enabled!==false},201);
   }
@@ -128,6 +128,8 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
   if(parts.length===4&&parts[1]==="admin"&&parts[2]==="providers"&&/^[a-z0-9][a-z0-9_-]{1,39}$/.test(parts[3])&&req.method==="PUT") {
     const source=parts[3] as Source,body=await readJson(req,8192);
     if(typeof body.enabled!=="boolean") return json({error:"INVALID_ENABLED_VALUE"},400);
+    const urlHosts=String(body.urlHosts||"").split(",").map((h:string)=>h.trim().toLowerCase()).filter(Boolean);
+    if(urlHosts.some((h:string)=>!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(h))) return json({error:"INVALID_URL_HOSTS"},400);
     if(body.endpoint!==undefined&&typeof body.endpoint!=="string") return json({error:"INVALID_PROVIDER_ENDPOINT"},400);
     if(body.authorizationNote!==undefined&&typeof body.authorizationNote!=="string") return json({error:"INVALID_AUTHORIZATION_NOTE"},400);
     let endpoint:string|null=null;
@@ -136,8 +138,8 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
     const note=(body.authorizationNote||"").trim();
     if(note.length>500) return json({error:"AUTHORIZATION_NOTE_TOO_LONG"},400);
     if(body.enabled&&(!endpoint||!note)) return json({error:!endpoint?"ENDPOINT_REQUIRED":"AUTHORIZATION_NOTE_REQUIRED"},400);
-    await env.DB.prepare("UPDATE providers SET endpoint=?,enabled=?,authorization_note=?,updated_at=? WHERE source=?")
-      .bind(endpoint,body.enabled?1:0,note,now(),source).run();
+    await env.DB.prepare("UPDATE providers SET endpoint=?,enabled=?,authorization_note=?,updated_at=?,url_hosts=? WHERE source=?")
+      .bind(endpoint,body.enabled?1:0,note,now(),urlHosts.join(","),source).run();
     return json({ok:true,source,enabled:body.enabled});
   }
   return json({error:"NOT_FOUND"},404);
@@ -145,8 +147,8 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
 async function publicRoutes(req:Request,env:Env,url:URL) {
   if(url.pathname==="/health") return json({ok:true,service:"veloza-backend",mode:isTestMode(env)?"test":"live",time:now()});
   if(url.pathname==="/v1/providers"&&req.method==="GET") {
-    const rows=await env.DB.prepare("SELECT source,display_name,enabled FROM providers").all<any>();
-    return json({mode:isTestMode(env)?"test":"live",providers:(rows.results||[]).map(r=>({source:r.source,name:r.display_name,enabled:isTestMode(env)||!!r.enabled}))});
+    const rows=await env.DB.prepare("SELECT source,display_name,enabled,url_hosts FROM providers").all<any>();
+    return json({mode:isTestMode(env)?"test":"live",providers:(rows.results||[]).map(r=>({source:r.source,name:r.display_name,enabled:isTestMode(env)||!!r.enabled,urlHosts:r.url_hosts||""}))});
   }
   if(url.pathname==="/v1/jobs"&&req.method==="POST") {
     const body=await readJson(req),source=String(body.source||""),input=String(body.url||"");
