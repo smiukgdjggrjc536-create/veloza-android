@@ -3,9 +3,7 @@ import {allowedEndpoint,isTestMode,validDeliveryUrl} from "./security";
 import { storeProviderMedia } from "./storage";
 export async function getProvider(env:Env,source:Source){return env.DB.prepare("SELECT source,display_name,endpoint,enabled,authorization_note FROM providers WHERE source=?").bind(source).first<any>();}
 const testOptions:ProviderOption[]=[
-{id:"test-1080-mp4",label:"1080p · MP4 · TEST SAMPLE",mimeType:"video/mp4",estimatedBytes:2500000},
-{id:"test-720-mp4",label:"720p · MP4 · TEST SAMPLE",mimeType:"video/mp4",estimatedBytes:1400000},
-{id:"test-audio-m4a",label:"Audio · M4A · TEST SAMPLE",mimeType:"audio/mp4",estimatedBytes:350000}];
+{id:"test-sample-video",label:"Test sample video · MP4 · SAMPLE ONLY",mimeType:"video/mp4",estimatedBytes:null}];
 export async function resolveJob(env:Env,source:Source,inputUrl:string,jobId:string){
  if(isTestMode(env))return{status:"ready",providerJobId:"test:"+jobId,options:testOptions,testMode:true};
  const p=await getProvider(env,source);if(!p?.enabled||!p.endpoint)return null;
