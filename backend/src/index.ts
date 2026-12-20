@@ -152,7 +152,8 @@ async function publicRoutes(req:Request,env:Env,url:URL) {
       await env.DB.prepare("UPDATE jobs SET status='failed',error_code='JOB_EXPIRED',updated_at=? WHERE id=?").bind(now(),row.id).run();
       row.status="failed";row.error_code="JOB_EXPIRED";
     }
-    return json({jobId:row.id,source:row.source,status:row.status,options:row.options_json?JSON.parse(row.options_json):[],selectedOptionId:row.selected_option_id,errorCode:row.error_code,expiresAt:row.expires_at});
+    const publicStatus=row.error_code==="JOB_CANCELLED"?"cancelled":row.status;
+    return json({jobId:row.id,source:row.source,status:publicStatus,options:row.options_json?JSON.parse(row.options_json):[],selectedOptionId:row.selected_option_id,errorCode:row.error_code,expiresAt:row.expires_at});
   }
   return json({error:"NOT_FOUND"},404);
 }
