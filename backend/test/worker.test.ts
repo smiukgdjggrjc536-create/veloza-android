@@ -42,7 +42,7 @@ class MemoryDB {
           const [id,source,input_url,status,provider_job_id,options_json,created_at,updated_at,expires_at]=values;
           this.jobs.set(id,{id,source,input_url,status,provider_job_id,options_json,created_at,updated_at,expires_at});
         } else if(sql.startsWith("UPDATE jobs SET status='failed'")) {
-          const [updated_at,id]=values;const job=this.jobs.get(id);if(job)Object.assign(job,{status:"failed",error_code:"JOB_EXPIRED",updated_at});
+          const [updated_at,id]=values;const job=this.jobs.get(id);if(job)Object.assign(job,{status:"failed",error_code:sql.includes("JOB_CANCELLED")?"JOB_CANCELLED":"JOB_EXPIRED",updated_at});
         } else if(sql.startsWith("UPDATE providers SET endpoint=")) {
           const [endpoint,enabled,authorization_note,updated_at,source]=values;
           const row=this.providers.find(p=>p.source===source);
@@ -89,6 +89,8 @@ describe("VELOZA Worker test-mode job flow",()=>{
     const data:any=await created.json();
     const cancelled=await worker.fetch(new Request("https://veloza.test/v1/jobs/"+data.jobId+"/cancel",{method:"POST"}),env);
     expect(cancelled.status).toBe(200);expect((await cancelled.json() as any).status).toBe("cancelled");
+    const state=await worker.fetch(new Request("https://veloza.test/v1/jobs/"+data.jobId),env);
+    expect((await state.json() as any).status).toBe("cancelled");
   });
   it("fails closed when no test media URL is configured",async()=>{
     const env=testEnv();
