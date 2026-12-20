@@ -11,6 +11,7 @@ crons = ["*/15 * * * *"]
 ENVIRONMENT = "test"
 PUBLIC_APP_NAME = "VELOZA"
 TEST_MODE = "true"
+TEST_MEDIA_URL = "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"
 
 [[d1_databases]]
 binding = "DB"
