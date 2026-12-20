@@ -25,7 +25,9 @@ export async function validToken(env:Env,req:Request){
  const credential=await env.DB.prepare("SELECT updated_at FROM admin_credentials WHERE id=1").first<any>();
  return !!credential&&String(Date.parse(credential.updated_at))===version;
 }
-const PASSWORD_ITERATIONS=210000;
+// Cloudflare Workers Web Crypto supports PBKDF2 up to 100,000 iterations.
+// Keep the stored value aligned with that runtime limit so bootstrap and verification work.
+const PASSWORD_ITERATIONS=100000;
 const toBase64=(bytes:Uint8Array)=>btoa(String.fromCharCode(...bytes));
 const fromBase64=(value:string)=>Uint8Array.from(atob(value),c=>c.charCodeAt(0));
 export async function hashAdminPassword(password:string){
