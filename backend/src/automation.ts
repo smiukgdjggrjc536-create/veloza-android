@@ -13,15 +13,10 @@ export async function testGemini(env:Env){
 
 export async function testBrowser(env:Env){
  if(!env.BROWSER) return {ok:false,configured:false,error:"BROWSER_BINDING_NOT_CONFIGURED"};
- // Keep the Cloudflare-only module out of Node/Vitest's static dependency graph.
- const packageName="@cloudflare/playwright";
- const playwright:any=await import(/* @vite-ignore */ packageName);
- const browser=await playwright.launch(env.BROWSER);
- try{
-  const page=await browser.newPage();
-  await page.goto("https://example.com",{waitUntil:"domcontentloaded",timeout:12000});
-  return {ok:true,configured:true,title:(await page.title()).slice(0,120),engine:"Cloudflare Browser Run / Playwright"};
- }finally{await browser.close();}
+ // Import a local module so Wrangler can bundle the Cloudflare-only package.
+ // A variable-based package import is left unresolved at runtime in Workers.
+ const {runBrowserSmokeTest}=await import("./browser-run");
+ return await runBrowserSmokeTest(env.BROWSER);
 }
 
 export const adapterCatalog=[
