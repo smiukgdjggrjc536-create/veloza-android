@@ -30,8 +30,11 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
     const stored=await env.DB.prepare("SELECT password_hash,salt,iterations FROM admin_credentials WHERE id=1").first<any>();
     if(!stored||!await verifyAdminPassword(body.currentPassword,stored)) return json({error:"CURRENT_PASSWORD_INCORRECT"},401);
     const hashed=await hashAdminPassword(body.newPassword);
+    const current=await env.DB.prepare("SELECT updated_at FROM admin_credentials WHERE id=1").first<any>();
+    const previous=Date.parse(current?.updated_at||"");
+    const updatedAt=new Date(Math.max(Date.now(),Number.isFinite(previous)?previous+1:0)).toISOString();
     await env.DB.prepare("UPDATE admin_credentials SET password_hash=?,salt=?,iterations=?,updated_at=? WHERE id=1")
-      .bind(hashed.passwordHash,hashed.salt,hashed.iterations,now()).run();
+      .bind(hashed.passwordHash,hashed.salt,hashed.iterations,updatedAt).run();
     return json({ok:true,message:"ADMIN_PASSWORD_UPDATED"});
   }
   if(url.pathname==="/admin/config"&&req.method==="GET") {
@@ -45,10 +48,13 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
     const source=parts[3] as Source,body=await readJson(req,8192);
     if(typeof body.enabled!=="boolean") return json({error:"INVALID_ENABLED_VALUE"},400);
     if(isTestMode(env)) return json({ok:true,source,enabled:false,note:"Provider settings are bypassed while TEST_MODE is enabled."});
+    if(body.endpoint!==undefined&&typeof body.endpoint!=="string") return json({error:"INVALID_PROVIDER_ENDPOINT"},400);
+    if(body.authorizationNote!==undefined&&typeof body.authorizationNote!=="string") return json({error:"INVALID_AUTHORIZATION_NOTE"},400);
     let endpoint:string|null=null;
-    try { endpoint=body.endpoint?allowedEndpoint(String(body.endpoint),env):null; }
+    try { endpoint=body.endpoint?.trim()?allowedEndpoint(body.endpoint.trim(),env):null; }
     catch(e) { return json({error:e instanceof Error?e.message:"INVALID_PROVIDER_ENDPOINT"},400); }
-    const note=String(body.authorizationNote||"").trim();
+    const note=(body.authorizationNote||"").trim();
+    if(note.length>500) return json({error:"AUTHORIZATION_NOTE_TOO_LONG"},400);
     if(body.enabled&&(!endpoint||!note)) return json({error:!endpoint?"ENDPOINT_REQUIRED":"AUTHORIZATION_NOTE_REQUIRED"},400);
     await env.DB.prepare("UPDATE providers SET endpoint=?,enabled=?,authorization_note=?,updated_at=? WHERE source=?")
       .bind(endpoint,body.enabled?1:0,note,now(),source).run();
@@ -112,8 +118,22 @@ export default { async fetch(req:Request,env:Env):Promise<Response> {
   const url=new URL(req.url);
   try {
     if(req.method==="OPTIONS") return new Response(null,{status:204,headers:{"access-control-allow-origin":"*","access-control-allow-methods":"GET,POST,PUT,OPTIONS","access-control-allow-headers":"content-type,authorization"}});
-    const res=url.pathname.startsWith("/admin/")?await adminRoutes(req,env,url):await publicRoutes(req,env,url);
-    const headers=new Headers(res.headers);headers.set("access-control-allow-origin","*");headers.set("access-control-allow-methods","GET,POST,PUT,OPTIONS");headers.set("access-control-allow-headers","content-type,authorization");
+    const isAdminApi=url.pathname==="/admin/login"||url.pathname==="/admin/password"||url.pathname==="/admin/config"||url.pathname.startsWith("/admin/providers/");
+    let res:Response;
+    if(isAdminApi) res=await adminRoutes(req,env,url);
+    else if((url.pathname==="/"||url.pathname==="/admin"||url.pathname==="/admin/")&&req.method==="GET") {
+      const assetUrl=new URL("/",req.url);
+      res=await env.ASSETS.fetch(new Request(assetUrl,req));
+    } else res=await publicRoutes(req,env,url);
+    const headers=new Headers(res.headers);
+    headers.set("access-control-allow-origin","*");headers.set("access-control-allow-methods","GET,POST,PUT,OPTIONS");headers.set("access-control-allow-headers","content-type,authorization");
+    headers.set("x-content-type-options","nosniff");headers.set("referrer-policy","no-referrer");headers.set("x-frame-options","DENY");
+    if(url.pathname==="/"||url.pathname==="/admin"||url.pathname==="/admin/")headers.set("cache-control","no-store");
     return new Response(res.body,{status:res.status,headers});
-  } catch(e) { return json({error:e instanceof Error?e.message:"INTERNAL_ERROR"},500); }
+  } catch(e) {
+    const message=e instanceof Error?e.message:"INTERNAL_ERROR";
+    if(message==="INVALID_JSON")return json({error:message},400);
+    if(message==="BODY_TOO_LARGE")return json({error:message},413);
+    return json({error:message},500);
+  }
 }};

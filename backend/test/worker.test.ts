@@ -33,6 +33,10 @@ class MemoryDB {
           this.jobs.set(id,{id,source,input_url,status,provider_job_id,options_json,created_at,updated_at,expires_at});
         } else if(sql.startsWith("UPDATE jobs SET status='failed'")) {
           const [updated_at,id]=values;const job=this.jobs.get(id);if(job)Object.assign(job,{status:"failed",error_code:"JOB_EXPIRED",updated_at});
+        } else if(sql.startsWith("UPDATE providers SET endpoint=")) {
+          const [endpoint,enabled,authorization_note,updated_at,source]=values;
+          const row=this.providers.find(p=>p.source===source);
+          if(row)Object.assign(row,{endpoint,enabled,authorization_note,updated_at});
         } else if(sql.startsWith("UPDATE jobs SET status='ready'")) {
           const [selected_option_id,result_url,updated_at,id]=values;
           const job=this.jobs.get(id);
@@ -45,7 +49,7 @@ class MemoryDB {
   }
 }
 function testEnv() {
-  return {DB:new MemoryDB(),TEST_MODE:"true",TEST_MEDIA_URL:"https://media.example.test/sample.mp4",
+  return {DB:new MemoryDB(),ASSETS:{fetch:async()=>new Response("<html>VELOZA ADMIN</html>",{headers:{"content-type":"text/html"}})},TEST_MODE:"true",TEST_MEDIA_URL:"https://media.example.test/sample.mp4",
     ADMIN_PASSWORD:"temporary-bootstrap-password",TOKEN_SECRET:"unit-test-secret-with-at-least-32-characters"} as unknown as Env;
 }
 describe("VELOZA Worker test-mode job flow",()=>{
@@ -97,6 +101,31 @@ describe("VELOZA Worker test-mode job flow",()=>{
     expect(selected.status).toBe(410);expect((await selected.json() as any).error).toBe("JOB_EXPIRED");
     const status=await worker.fetch(new Request("https://veloza.test/v1/jobs/"+data.jobId),env);const state:any=await status.json();
     expect(state.status).toBe("failed");expect(state.errorCode).toBe("JOB_EXPIRED");
+  });
+  it("serves the administrator dashboard from root and /admin",async()=>{
+    const env=testEnv();
+    const root=await worker.fetch(new Request("https://veloza.test/"),env);
+    expect(root.status).toBe(200);expect(await root.text()).toContain("VELOZA ADMIN");
+    const admin=await worker.fetch(new Request("https://veloza.test/admin"),env);
+    expect(admin.status).toBe(200);expect(admin.headers.get("cache-control")).toBe("no-store");
+  });
+  it("protects admin configuration and validates provider updates",async()=>{
+    const env=testEnv();
+    const denied=await worker.fetch(new Request("https://veloza.test/admin/config"),env);
+    expect(denied.status).toBe(401);
+    const login=await worker.fetch(new Request("https://veloza.test/admin/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:"temporary-bootstrap-password"})}),env);
+    const session:any=await login.json();const headers={"content-type":"application/json",authorization:"Bearer "+session.token};
+    const bad=await worker.fetch(new Request("https://veloza.test/admin/providers/tiktok",{method:"PUT",headers,body:JSON.stringify({enabled:"yes"})}),env);
+    expect(bad.status).toBe(400);
+    const testModeWrite=await worker.fetch(new Request("https://veloza.test/admin/providers/tiktok",{method:"PUT",headers,body:JSON.stringify({enabled:true,endpoint:"https://api.example.com",authorizationNote:"authorized"})}),env);
+    expect(testModeWrite.status).toBe(200);expect((await testModeWrite.json() as any).enabled).toBe(false);
+  });
+  it("rejects malformed and oversized admin login bodies",async()=>{
+    const env=testEnv();
+    const malformed=await worker.fetch(new Request("https://veloza.test/admin/login",{method:"POST",headers:{"content-type":"application/json"},body:"{"}),env);
+    expect(malformed.status).toBe(400);
+    const oversized=await worker.fetch(new Request("https://veloza.test/admin/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:"x".repeat(5000)})}),env);
+    expect(oversized.status).toBe(413);
   });
   it("returns health and provider mode",async()=>{
     const env=testEnv();
