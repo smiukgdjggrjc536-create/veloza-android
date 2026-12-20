@@ -4,7 +4,7 @@ export async function testGemini(env:Env){
  if(!env.GEMINI_API_KEY)return {ok:false,configured:false,error:"GEMINI_API_KEY_NOT_CONFIGURED"};
  const model=(env.GEMINI_MODEL||"gemini-2.5-flash").trim();
  if(!/^[a-zA-Z0-9._-]{1,80}$/.test(model))throw new Error("INVALID_GEMINI_MODEL");
- const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(model)+":generateContent?key="+encodeURIComponent(env.GEMINI_API_KEY),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:"Reply with exactly: VELOZA GEMINI CONNECTION OK"}]}],generationConfig:{temperature:0,maxOutputTokens:24}}),signal:AbortSignal.timeout(12000)});
+ const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(model)+":generateContent",{method:"POST",headers:{"content-type":"application/json","x-goog-api-key":env.GEMINI_API_KEY},body:JSON.stringify({contents:[{parts:[{text:"Reply with exactly: VELOZA GEMINI CONNECTION OK"}]}],generationConfig:{temperature:0,maxOutputTokens:24}}),signal:AbortSignal.timeout(12000)});
  const data:any=await response.json().catch(()=>({}));
  if(!response.ok)throw new Error(typeof data?.error?.message==="string"?"GEMINI_API_ERROR: "+data.error.message:"GEMINI_API_ERROR");
  const reply=data?.candidates?.[0]?.content?.parts?.map((p:any)=>p.text||"").join("").trim()||"";
@@ -13,8 +13,10 @@ export async function testGemini(env:Env){
 
 export async function testBrowser(env:Env){
  if(!env.BROWSER) return {ok:false,configured:false,error:"BROWSER_BINDING_NOT_CONFIGURED"};
- const { launch } = await import("@cloudflare/playwright");
- const browser=await launch(env.BROWSER);
+ // Keep the Cloudflare-only module out of Node/Vitest's static dependency graph.
+ const packageName="@cloudflare/playwright";
+ const playwright:any=await import(/* @vite-ignore */ packageName);
+ const browser=await playwright.launch(env.BROWSER);
  try{
   const page=await browser.newPage();
   await page.goto("https://example.com",{waitUntil:"domcontentloaded",timeout:12000});
