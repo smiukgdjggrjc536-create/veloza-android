@@ -46,8 +46,8 @@ export async function verifyAdminPassword(password:string,record:any){
  }catch{return false;}
 }
 export function allowedEndpoint(raw:string,env:Env){
- const u=new URL(raw),hosts=(env.PROVIDER_HOST_ALLOWLIST||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
- if(u.protocol!=="https:"||!hosts.includes(u.hostname.toLowerCase())||u.username||u.password)throw new Error("PROVIDER_HOST_NOT_ALLOWED");
+ const u=new URL(raw);
+ if(u.protocol!=="https:"||u.username||u.password||u.hostname==="localhost"||u.hostname.endsWith(".localhost"))throw new Error("INVALID_PROVIDER_ENDPOINT");
  return u.toString().endsWith("/")?u.toString().slice(0,-1):u.toString();
 }
 export function validDeliveryUrl(raw:string,env:Env){
