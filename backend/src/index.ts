@@ -1,0 +1,81 @@
+import type { Env, Source } from "./types";
+import { json, now, makeId, makeToken, validToken, readJson, validSourceUrl, isTestMode } from "./security";
+import { resolveJob, selectOption } from "./providers";
+const sourceOk=(s:string):s is Source=>s==="tiktok"||s==="youtube";
+async function adminRoutes(req:Request,env:Env,url:URL) {
+  if(url.pathname==="/admin/login"&&req.method==="POST") {
+    const body=await readJson(req,4096);
+    if(!env.ADMIN_PASSWORD||typeof body.password!=="string"||body.password!==env.ADMIN_PASSWORD) return json({error:"INVALID_CREDENTIALS"},401);
+    return json({token:await makeToken(env)});
+  }
+  if(!await validToken(env,req)) return json({error:"UNAUTHORIZED"},401);
+  if(url.pathname==="/admin/config"&&req.method==="GET") {
+    const rows=await env.DB.prepare("SELECT source,display_name,endpoint,enabled,authorization_note FROM providers").all<any>();
+    const out:Record<string,unknown>={};
+    for(const r of rows.results||[]) out[r.source]={displayName:r.display_name,endpoint:r.endpoint||"",enabled:!!r.enabled,authorizationNote:r.authorization_note||""};
+    return json({testMode:isTestMode(env),providers:out});
+  }
+  const parts=url.pathname.split("/");
+  if(parts.length===4&&parts[1]==="admin"&&parts[2]==="providers"&&(parts[3]==="tiktok"||parts[3]==="youtube")&&req.method==="PUT") {
+    const source=parts[3] as Source,body=await readJson(req,8192);
+    if(typeof body.enabled!=="boolean") return json({error:"INVALID_ENABLED_VALUE"},400);
+    if(!isTestMode(env)) return json({error:"LIVE_PROVIDER_CONFIGURATION_REQUIRES_LAUNCH_SETUP"},409);
+    await env.DB.prepare("UPDATE providers SET endpoint=NULL,enabled=0,authorization_note=?,updated_at=? WHERE source=?")
+      .bind(String(body.authorizationNote||"Test configuration; real provider activation is a launch-stage task."),now(),source).run();
+    return json({ok:true,source,enabled:false,note:"Provider settings are bypassed while TEST_MODE is enabled."});
+  }
+  return json({error:"NOT_FOUND"},404);
+}
+async function publicRoutes(req:Request,env:Env,url:URL) {
+  if(url.pathname==="/health") return json({ok:true,service:"veloza-backend",mode:isTestMode(env)?"test":"live",time:now()});
+  if(url.pathname==="/v1/providers"&&req.method==="GET") {
+    const rows=await env.DB.prepare("SELECT source,display_name,enabled FROM providers").all<any>();
+    return json({mode:isTestMode(env)?"test":"live",providers:(rows.results||[]).map(r=>({source:r.source,name:r.display_name,enabled:isTestMode(env)||!!r.enabled}))});
+  }
+  if(url.pathname==="/v1/jobs"&&req.method==="POST") {
+    const body=await readJson(req),source=String(body.source||""),input=String(body.url||"");
+    if(!sourceOk(source)) return json({error:"UNSUPPORTED_SOURCE"},400);
+    if(!validSourceUrl(input,source)) return json({error:"INVALID_URL_OR_SOURCE_MISMATCH"},400);
+    const jobId=makeId(),created=now(),expires=new Date(Date.now()+30*60*1000).toISOString();
+    try {
+      const resolved=await resolveJob(env,source,input,jobId);
+      if(!resolved) {
+        await env.DB.prepare("INSERT INTO jobs(id,source,input_url,status,created_at,updated_at,expires_at,error_code) VALUES(?,?,?,?,?,?,?,?)")
+          .bind(jobId,source,input,"unsupported",created,created,expires,"PROVIDER_NOT_CONFIGURED").run();
+        return json({jobId,status:"unsupported",errorCode:"PROVIDER_NOT_CONFIGURED"},202);
+      }
+      await env.DB.prepare("INSERT INTO jobs(id,source,input_url,status,provider_job_id,options_json,created_at,updated_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?)")
+        .bind(jobId,source,input,"awaiting_selection",resolved.providerJobId,JSON.stringify(resolved.options),created,created,expires).run();
+      return json({jobId,status:"awaiting_selection",options:resolved.options,testMode:resolved.testMode},201);
+    } catch(e) { return json({error:e instanceof Error?e.message:"PROVIDER_ERROR"},502); }
+  }
+  const parts=url.pathname.split("/");
+  if(parts.length===5&&parts[1]==="v1"&&parts[2]==="jobs"&&parts[4]==="select"&&req.method==="POST") {
+    const row=await env.DB.prepare("SELECT * FROM jobs WHERE id=?").bind(parts[3]).first<any>();
+    if(!row) return json({error:"JOB_NOT_FOUND"},404);
+    if(row.status!=="awaiting_selection") return json({error:"JOB_NOT_SELECTABLE"},409);
+    const body=await readJson(req,4096),options=JSON.parse(row.options_json||"[]");
+    if(typeof body.optionId!=="string"||!options.some((o:any)=>o.id===body.optionId)) return json({error:"INVALID_OPTION"},400);
+    try {
+      const result=await selectOption(env,row.source as Source,row,body.optionId);
+      await env.DB.prepare("UPDATE jobs SET status='ready',selected_option_id=?,result_url=?,updated_at=? WHERE id=?")
+        .bind(body.optionId,result.downloadUrl,now(),row.id).run();
+      return json({jobId:row.id,status:"ready",downloadUrl:result.downloadUrl,expiresAt:result.expiresAt,testMode:result.testMode});
+    } catch(e) { return json({error:e instanceof Error?e.message:"SELECTION_FAILED"},502); }
+  }
+  if(parts.length===4&&parts[1]==="v1"&&parts[2]==="jobs"&&req.method==="GET") {
+    const row=await env.DB.prepare("SELECT id,source,status,options_json,error_code,expires_at,selected_option_id FROM jobs WHERE id=?").bind(parts[3]).first<any>();
+    if(!row) return json({error:"JOB_NOT_FOUND"},404);
+    return json({jobId:row.id,source:row.source,status:row.status,options:row.options_json?JSON.parse(row.options_json):[],selectedOptionId:row.selected_option_id,errorCode:row.error_code,expiresAt:row.expires_at});
+  }
+  return json({error:"NOT_FOUND"},404);
+}
+export default { async fetch(req:Request,env:Env):Promise<Response> {
+  const url=new URL(req.url);
+  try {
+    if(req.method==="OPTIONS") return new Response(null,{status:204,headers:{"access-control-allow-origin":"*","access-control-allow-methods":"GET,POST,PUT,OPTIONS","access-control-allow-headers":"content-type,authorization"}});
+    const res=url.pathname.startsWith("/admin/")?await adminRoutes(req,env,url):await publicRoutes(req,env,url);
+    const headers=new Headers(res.headers);headers.set("access-control-allow-origin","*");headers.set("access-control-allow-methods","GET,POST,PUT,OPTIONS");headers.set("access-control-allow-headers","content-type,authorization");
+    return new Response(res.body,{status:res.status,headers});
+  } catch(e) { return json({error:e instanceof Error?e.message:"INTERNAL_ERROR"},500); }
+}};

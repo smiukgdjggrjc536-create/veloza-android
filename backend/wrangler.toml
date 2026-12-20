@@ -1,0 +1,22 @@
+name = "veloza-backend"
+main = "src/index.ts"
+compatibility_date = "2026-12-20"
+workers_dev = true
+
+[vars]
+ENVIRONMENT = "test"
+PUBLIC_APP_NAME = "VELOZA"
+TEST_MODE = "true"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "veloza-db"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "veloza-media"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"

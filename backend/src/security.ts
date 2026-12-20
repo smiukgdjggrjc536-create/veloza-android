@@ -1,0 +1,44 @@
+import type { Env } from "./types";
+export const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
+  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+});
+export const now = () => new Date().toISOString();
+export const makeId = () => crypto.randomUUID();
+export function isTestMode(env: Env) { return env.TEST_MODE === "true"; }
+export async function hmac(secret: string, value: string) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), {name:"HMAC",hash:"SHA-256"}, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value));
+  return btoa(String.fromCharCode(...new Uint8Array(sig))).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
+}
+export async function makeToken(env: Env) {
+  const exp = Math.floor(Date.now()/1000)+60*60*4, nonce=makeId();
+  return exp+"."+nonce+"."+await hmac(env.TOKEN_SECRET,exp+"."+nonce);
+}
+export async function validToken(env: Env, req: Request) {
+  const raw=req.headers.get("authorization")||"", token=raw.startsWith("Bearer ")?raw.slice(7):"";
+  const [exp,nonce,sig]=token.split(".");
+  if(!exp||!nonce||!sig||!Number.isSafeInteger(Number(exp))||String(Number(exp))!==exp||Number(exp)<Math.floor(Date.now()/1000)||Number(exp)>Math.floor(Date.now()/1000)+60*60*4+60) return false;
+  const expected=await hmac(env.TOKEN_SECRET,exp+"."+nonce);
+  if(expected.length!==sig.length) return false;
+  let diff=0; for(let i=0;i<expected.length;i++) diff|=expected.charCodeAt(i)^sig.charCodeAt(i);
+  return diff===0;
+}
+export function allowedEndpoint(raw: string, env: Env) {
+  const u=new URL(raw), hosts=(env.PROVIDER_HOST_ALLOWLIST||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
+  if(u.protocol!=="https:" || !hosts.includes(u.hostname.toLowerCase()) || u.username || u.password) throw new Error("PROVIDER_HOST_NOT_ALLOWED");
+  return u.toString().endsWith("/")?u.toString().slice(0,-1):u.toString();
+}
+export async function readJson(req: Request, maxBytes=16384): Promise<any> {
+  const length=Number(req.headers.get("content-length")||0);
+  if(length>maxBytes) throw new Error("BODY_TOO_LARGE");
+  const raw=await req.text();
+  if(new TextEncoder().encode(raw).length>maxBytes) throw new Error("BODY_TOO_LARGE");
+  try { return JSON.parse(raw); } catch { throw new Error("INVALID_JSON"); }
+}
+export function validSourceUrl(raw: string, source: string) {
+  let u: URL; try { u=new URL(raw); } catch { return false; }
+  if(u.protocol!=="https:" || u.username || u.password || u.href.length>2048) return false;
+  const h=u.hostname.toLowerCase();
+  return source==="tiktok" ? (h==="tiktok.com"||h.endsWith(".tiktok.com")) :
+    source==="youtube" ? (h==="youtube.com"||h.endsWith(".youtube.com")||h==="youtu.be") : false;
+}
