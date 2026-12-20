@@ -50,7 +50,8 @@ export function allowedEndpoint(raw:string,env:Env){
  const host=u.hostname.toLowerCase();
  const ipLiteral=/^[0-9]{1,3}([.][0-9]{1,3}){3}$/.test(host)||host.includes(":");
  const blockedHost=host==="localhost"||host.endsWith(".localhost")||host.endsWith(".local")||host.endsWith(".internal")||host==="metadata.google.internal";
- if(u.protocol!=="https:"||u.username||u.password||ipLiteral||blockedHost||!host.includes("."))throw new Error("INVALID_PROVIDER_ENDPOINT");
+ const allowlist=(env.PROVIDER_HOST_ALLOWLIST||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
+ if(u.protocol!=="https:"||u.username||u.password||ipLiteral||blockedHost||!host.includes(".")||(allowlist.length>0&&!allowlist.includes(host)))throw new Error("INVALID_PROVIDER_ENDPOINT");
  return u.toString().endsWith("/")?u.toString().slice(0,-1):u.toString();
 }
 export function validDeliveryUrl(raw:string,env:Env){
