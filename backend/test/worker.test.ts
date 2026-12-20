@@ -5,6 +5,7 @@ import type { Env } from "../src/types";
 class MemoryDB {
   jobs = new Map<string, any>();
   adminCredential:any=null;
+  loginAttempts:any=null;
   providers = [
     {source:"tiktok",display_name:"TikTok",enabled:0},
     {source:"youtube",display_name:"YouTube",enabled:0}
@@ -20,11 +21,18 @@ class MemoryDB {
       first:async()=>{
         if(sql.includes("FROM jobs WHERE id=?")) return this.jobs.get(values[0])||null;
         if(sql.includes("FROM admin_credentials")) return this.adminCredential;
+        if(sql.includes("FROM admin_login_attempts")) return this.loginAttempts;
         if(sql.includes("FROM providers")) return this.providers.find(p=>p.source===values[0])||null;
         return null;
       },
       run:async()=>{
-        if(sql.startsWith("INSERT OR IGNORE INTO admin_credentials")) {
+        if(sql.startsWith("INSERT INTO admin_login_attempts")) {
+          const [ipHash,timestamp,t1,t2,t3,t4,t5,t6]=values;
+          const previous=this.loginAttempts;
+          const reset=!previous||timestamp-previous.window_started_at>=900000;
+          const attempts=reset?1:previous.attempts+1;
+          this.loginAttempts={ip_hash:ipHash,window_started_at:reset?timestamp:previous.window_started_at,attempts,blocked_until:reset?0:(attempts>=5?timestamp+900000:previous.blocked_until)};
+        } else if(sql.startsWith("INSERT OR IGNORE INTO admin_credentials")) {
           if(!this.adminCredential)this.adminCredential={password_hash:values[0],salt:values[1],iterations:values[2],updated_at:values[3]};
         } else if(sql.startsWith("UPDATE admin_credentials")) {
           this.adminCredential={password_hash:values[0],salt:values[1],iterations:values[2],updated_at:values[3]};
@@ -119,6 +127,15 @@ describe("VELOZA Worker test-mode job flow",()=>{
     expect(bad.status).toBe(400);
     const testModeWrite=await worker.fetch(new Request("https://veloza.test/admin/providers/tiktok",{method:"PUT",headers,body:JSON.stringify({enabled:true,endpoint:"https://api.example.com",authorizationNote:"authorized"})}),env);
     expect(testModeWrite.status).toBe(200);expect((await testModeWrite.json() as any).enabled).toBe(false);
+  });
+  it("rate-limits repeated incorrect administrator passwords",async()=>{
+    const env=testEnv();
+    for(let i=0;i<4;i++){
+      const response=await worker.fetch(new Request("https://veloza.test/admin/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:"wrong-password"})}),env);
+      expect(response.status).toBe(401);
+    }
+    const blocked=await worker.fetch(new Request("https://veloza.test/admin/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:"wrong-password"})}),env);
+    expect(blocked.status).toBe(429);expect(blocked.headers.get("retry-after")).toBeTruthy();
   });
   it("rejects malformed and oversized admin login bodies",async()=>{
     const env=testEnv();

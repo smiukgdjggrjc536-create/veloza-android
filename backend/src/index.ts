@@ -2,22 +2,46 @@ import type { Env, Source } from "./types";
 import { json, now, makeId, makeToken, validToken, readJson, validSourceUrl, isTestMode, allowedEndpoint, hashAdminPassword, verifyAdminPassword } from "./security";
 import { resolveJob, selectOption } from "./providers";
 const sourceOk=(s:string):s is Source=>s==="tiktok"||s==="youtube";
+async function recordAdminLoginFailure(env:Env,ipHash:string){
+  const timestamp=Date.now();
+  await env.DB.prepare(`INSERT INTO admin_login_attempts(ip_hash,window_started_at,attempts,blocked_until) VALUES(?,?,1,0)
+    ON CONFLICT(ip_hash) DO UPDATE SET
+    attempts=CASE WHEN ?-admin_login_attempts.window_started_at>=900000 THEN 1 ELSE admin_login_attempts.attempts+1 END,
+    window_started_at=CASE WHEN ?-admin_login_attempts.window_started_at>=900000 THEN ? ELSE admin_login_attempts.window_started_at END,
+    blocked_until=CASE WHEN ?-admin_login_attempts.window_started_at>=900000 THEN 0 WHEN admin_login_attempts.attempts+1>=5 THEN ?+900000 ELSE admin_login_attempts.blocked_until END`)
+    .bind(ipHash,timestamp,timestamp,timestamp,timestamp,timestamp,timestamp).run();
+}
 async function adminRoutes(req:Request,env:Env,url:URL) {
   if(url.pathname==="/admin/login"&&req.method==="POST") {
     const body=await readJson(req,4096);
     if(typeof body.password!=="string"||body.password.length>256) return json({error:"INVALID_CREDENTIALS"},401);
+    if(typeof env.TOKEN_SECRET!=="string"||env.TOKEN_SECRET.length<32) return json({error:"TOKEN_SECRET_MUST_BE_AT_LEAST_32_CHARACTERS"},503);
+    const ip=req.headers.get("cf-connecting-ip")||"unknown";
+    const ipHash=await crypto.subtle.sign("HMAC",await crypto.subtle.importKey("raw",new TextEncoder().encode(env.TOKEN_SECRET),{name:"HMAC",hash:"SHA-256"},false,["sign"]),new TextEncoder().encode("admin-login:"+ip));
+    const ipKey=btoa(String.fromCharCode(...new Uint8Array(ipHash))).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
+    const rate=await env.DB.prepare("SELECT blocked_until FROM admin_login_attempts WHERE ip_hash=?").bind(ipKey).first<any>();
+    if(rate&&Number(rate.blocked_until)>Date.now()) return new Response(JSON.stringify({error:"LOGIN_RATE_LIMITED"}),{status:429,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","retry-after":String(Math.ceil((Number(rate.blocked_until)-Date.now())/1000))}});
     const stored=await env.DB.prepare("SELECT password_hash,salt,iterations FROM admin_credentials WHERE id=1").first<any>();
     if(stored) {
-      if(!await verifyAdminPassword(body.password,stored)) return json({error:"INVALID_CREDENTIALS"},401);
+      if(!await verifyAdminPassword(body.password,stored)) {
+        await recordAdminLoginFailure(env,ipKey);
+        const updated=await env.DB.prepare("SELECT blocked_until FROM admin_login_attempts WHERE ip_hash=?").bind(ipKey).first<any>();
+        if(Number(updated?.blocked_until)>Date.now())return new Response(JSON.stringify({error:"LOGIN_RATE_LIMITED"}),{status:429,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","retry-after":String(Math.ceil((Number(updated.blocked_until)-Date.now())/1000))}});
+        return json({error:"INVALID_CREDENTIALS"},401);
+      }
     } else {
-      if(!env.ADMIN_PASSWORD||body.password!==env.ADMIN_PASSWORD) return json({error:"INVALID_CREDENTIALS"},401);
+      if(!env.ADMIN_PASSWORD||body.password!==env.ADMIN_PASSWORD) {
+        await recordAdminLoginFailure(env,ipKey);
+        const updated=await env.DB.prepare("SELECT blocked_until FROM admin_login_attempts WHERE ip_hash=?").bind(ipKey).first<any>();
+        if(Number(updated?.blocked_until)>Date.now())return new Response(JSON.stringify({error:"LOGIN_RATE_LIMITED"}),{status:429,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","retry-after":String(Math.ceil((Number(updated.blocked_until)-Date.now())/1000))}});
+        return json({error:"INVALID_CREDENTIALS"},401);
+      }
       const hashed=await hashAdminPassword(body.password);
       await env.DB.prepare("INSERT OR IGNORE INTO admin_credentials(id,password_hash,salt,iterations,updated_at) VALUES(1,?,?,?,?)")
         .bind(hashed.passwordHash,hashed.salt,hashed.iterations,now()).run();
       const bootstrapped=await env.DB.prepare("SELECT password_hash,salt,iterations FROM admin_credentials WHERE id=1").first<any>();
       if(!bootstrapped||!await verifyAdminPassword(body.password,bootstrapped)) return json({error:"ADMIN_BOOTSTRAP_CONFLICT"},409);
     }
-    if(typeof env.TOKEN_SECRET!=="string"||env.TOKEN_SECRET.length<32) return json({error:"TOKEN_SECRET_MUST_BE_AT_LEAST_32_CHARACTERS"},503);
     const credential=await env.DB.prepare("SELECT updated_at FROM admin_credentials WHERE id=1").first<any>();
     if(!credential?.updated_at)return json({error:"ADMIN_CREDENTIAL_NOT_FOUND"},503);
     return json({token:await makeToken(env,credential.updated_at)});

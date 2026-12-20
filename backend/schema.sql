@@ -33,3 +33,10 @@ CREATE INDEX IF NOT EXISTS idx_jobs_status_expiry ON jobs(status,expires_at);
 INSERT OR IGNORE INTO providers(source,display_name,endpoint,enabled,authorization_note,updated_at)
 VALUES ('tiktok','TikTok',NULL,0,'Real provider activation is configured at launch.',datetime('now')),
        ('youtube','YouTube',NULL,0,'Real provider activation is configured at launch.',datetime('now'));
+
+CREATE TABLE IF NOT EXISTS admin_login_attempts (
+  ip_hash TEXT PRIMARY KEY,
+  window_started_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  blocked_until INTEGER NOT NULL DEFAULT 0
+);

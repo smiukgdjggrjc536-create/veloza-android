@@ -10,7 +10,7 @@ The repository is configured with `TEST_MODE=true`. In this mode TikTok and YouT
 
 Set the initial `ADMIN_PASSWORD` as a Cloudflare Worker secret before deployment. The first successful admin login stores a PBKDF2 password hash and unique salt in D1; the plaintext password is not stored. After that, use **Change administrator password** in the dashboard. New passwords must be 12–256 characters. The original `ADMIN_PASSWORD` secret is only the bootstrap credential and is ignored once a D1 admin credential exists. Keep `TOKEN_SECRET` separate and at least 32 characters; it signs short-lived session tokens and is not the login password.
 
-For an existing D1 database, apply `migrations/0002_admin_credentials.sql` before deploying this version. For a new database, `schema.sql` already includes the admin credentials table.
+For an existing D1 database, apply migrations `0002_admin_credentials.sql` and `0003_admin_login_rate_limit.sql` before deploying this version. For a new database, `schema.sql` includes both admin tables. Admin login failures are rate-limited per Cloudflare client IP using a keyed hash (five failures in a 15-minute window trigger a 15-minute lockout).
 
 ## API
 
