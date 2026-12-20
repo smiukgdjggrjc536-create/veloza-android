@@ -158,11 +158,12 @@ describe("VELOZA Worker test-mode job flow",()=>{
     const env=testEnv();
     const login=await worker.fetch(new Request("https://veloza.test/admin/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:"temporary-bootstrap-password"})}),env);
     const session:any=await login.json();const headers={"content-type":"application/json",authorization:"Bearer "+session.token};
-    const added=await worker.fetch(new Request("https://veloza.test/admin/providers",{method:"POST",headers,body:JSON.stringify({source:"instagram",displayName:"Instagram",endpoint:"https://api.example.com/resolve",authorizationNote:"Authorized test endpoint"})}),env);
+    const added=await worker.fetch(new Request("https://veloza.test/admin/providers",{method:"POST",headers,body:JSON.stringify({websiteUrl:"https://ssstik.io/"})}),env);
     expect(added.status).toBe(201);
+    const addedData:any=await added.json();expect(addedData.source).toBe("ssstik-io");expect(addedData.displayName).toBe("ssstik.io");expect(addedData.processingReady).toBe(false);
     const listed=await worker.fetch(new Request("https://veloza.test/v1/providers"),env);
-    expect((await listed.json() as any).providers.some((p:any)=>p.source==="instagram")).toBe(true);
-    const job=await worker.fetch(new Request("https://veloza.test/v1/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({source:"instagram",url:"https://www.instagram.com/reel/example/"})}),env);
+    expect((await listed.json() as any).providers.some((p:any)=>p.source==="ssstik-io")).toBe(true);
+    const job=await worker.fetch(new Request("https://veloza.test/v1/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({source:"ssstik-io",url:"https://www.instagram.com/reel/example/"})}),env);
     expect(job.status).toBe(201);
   });
   it("rate-limits repeated incorrect administrator passwords",async()=>{
