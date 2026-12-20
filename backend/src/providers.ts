@@ -18,10 +18,11 @@ export async function resolveJob(env:Env,source:Source,inputUrl:string,jobId:str
 }
 export async function selectOption(env:Env,source:Source,job:any,optionId:string){
  if(isTestMode(env)&&String(job.provider_job_id||"").startsWith("test:")){
-  const sample=env.TEST_MEDIA_URL;
+  const sample=(env.TEST_MEDIA_URL||"https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4").trim();
   if(typeof sample!=="string"||!sample.trim())throw new Error("TEST_MEDIA_URL_NOT_CONFIGURED");
   if(!validDeliveryUrl(sample,env))throw new Error("INVALID_DELIVERY_URL");
-  return{downloadUrl:sample,expiresAt:new Date(Date.now()+600000).toISOString(),testMode:true};
+  const stored=await storeProviderMedia(env,sample,job.id,"video/mp4");
+  return{downloadUrl:stored.downloadUrl,expiresAt:stored.expiresAt,testMode:true,objectKey:stored.key};
  }
  const p=await getProvider(env,source);if(!p?.enabled||!p.endpoint||!job.provider_job_id)throw new Error("PROVIDER_NOT_READY");
  const endpoint=allowedEndpoint(p.endpoint,env)+"/select";
