@@ -10,6 +10,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
@@ -114,7 +116,7 @@ private fun CapturePopup(
                 .padding(horizontal = 10.dp, vertical = 12.dp),
             color = PopupBg, shape = RoundedCornerShape(28.dp), tonalElevation = 8.dp
         ) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.align(Alignment.CenterHorizontally).width(42.dp).height(4.dp)
                     .background(PopupMuted, RoundedCornerShape(8.dp)))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -232,6 +234,24 @@ private fun CapturePopup(
                     }
                     Text("এটি backend TEST MODE-এর format তালিকা। আসল media download চালু করতে test media URL বা অনুমোদিত provider সংযোগ প্রয়োজন।",
                         color = PopupMuted, style = MaterialTheme.typography.bodySmall)
+                }
+                backendJob?.takeIf { it.status == "awaiting_selection" }?.let { job ->
+                    TextButton(
+                        enabled = !loading,
+                        onClick = {
+                            scope.launch {
+                                loading = true
+                                try {
+                                    feedback = "Job বাতিল হয়েছে: ${BackendApi.cancelJob(job.jobId)}"
+                                    backendJob = null
+                                } catch (error: Exception) {
+                                    feedback = error.message ?: "Job বাতিল করা যায়নি।"
+                                } finally {
+                                    loading = false
+                                }
+                            }
+                        }
+                    ) { Text("Cancel job", color = PopupMuted) }
                 }
                 if (feedback.isNotBlank()) Text(feedback, color = PopupMuted, style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterHorizontally)) {
