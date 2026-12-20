@@ -50,7 +50,7 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
     return json({token:await makeToken(env,credential.updated_at)});
   }
   if(!await validToken(env,req)) return json({error:"UNAUTHORIZED"},401);
-  if(url.pathname==="/admin/automation"&&req.method==="GET") return json({gemini:{configured:!!env.GEMINI_API_KEY,model:env.GEMINI_MODEL||"gemini-2.5-flash"},browser:{configured:!!env.BROWSER,engine:"Cloudflare Browser Run / Playwright"},adapters:adapterCatalog});
+  if(url.pathname==="/admin/automation"&&req.method==="GET") return json({gemini:{configured:!!env.GEMINI_API_KEY,model:env.GEMINI_MODEL||"gemini-3.5-flash-lite"},browser:{configured:!!env.BROWSER,engine:"Cloudflare Browser Run / Playwright"},adapters:adapterCatalog});
   if(url.pathname==="/admin/automation/gemini-test"&&req.method==="POST") {
     try { return json(await testGemini(env)); } catch(e) { return json({ok:false,error:e instanceof Error?e.message:"GEMINI_TEST_FAILED"},502); }
   }
