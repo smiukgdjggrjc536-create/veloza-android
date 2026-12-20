@@ -120,6 +120,14 @@ async function publicRoutes(req:Request,env:Env,url:URL) {
     } catch(e) { return json({error:e instanceof Error?e.message:"PROVIDER_ERROR"},502); }
   }
   const parts=url.pathname.split("/");
+  if(parts.length===5&&parts[1]==="v1"&&parts[2]==="jobs"&&parts[4]==="cancel"&&req.method==="POST") {
+    const row=await env.DB.prepare("SELECT id,status,expires_at FROM jobs WHERE id=?").bind(parts[3]).first<any>();
+    if(!row) return json({error:"JOB_NOT_FOUND"},404);
+    if(Date.parse(row.expires_at)<=Date.now()) return json({error:"JOB_EXPIRED",status:row.status},410);
+    if(!["processing","awaiting_selection"].includes(row.status)) return json({error:"JOB_NOT_CANCELLABLE",status:row.status},409);
+    await env.DB.prepare("UPDATE jobs SET status='failed',error_code='JOB_CANCELLED',updated_at=? WHERE id=?").bind(now(),row.id).run();
+    return json({jobId:row.id,status:"cancelled"});
+  }
   if(parts.length===5&&parts[1]==="v1"&&parts[2]==="jobs"&&parts[4]==="select"&&req.method==="POST") {
     const row=await env.DB.prepare("SELECT * FROM jobs WHERE id=?").bind(parts[3]).first<any>();
     if(!row) return json({error:"JOB_NOT_FOUND"},404);
