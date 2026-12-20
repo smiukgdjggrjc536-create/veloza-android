@@ -20,6 +20,7 @@ object BackendApi {
         result.optString("downloadUrl").takeIf{it.startsWith("https://")}?:throw IllegalStateException("সার্ভার নিরাপদ download link দেয়নি।")
     }
     suspend fun getJob(jobId:String):BackendJob=withContext(Dispatchers.IO){parseJob(request("/v1/jobs/$jobId","GET",null))}
+    suspend fun cancelJob(jobId:String):String=withContext(Dispatchers.IO){request("/v1/jobs/$jobId/cancel","POST",JSONObject()).optString("status","cancelled")}
     private fun request(path:String,method:String,body:JSONObject?):JSONObject{
         val connection=(URL(BASE_URL+path).openConnection() as HttpURLConnection).apply{
             requestMethod=method;connectTimeout=12000;readTimeout=15000;instanceFollowRedirects=false
