@@ -26,7 +26,9 @@ class MemoryDB {
         return null;
       },
       run:async()=>{
-        if(sql.startsWith("INSERT INTO admin_login_attempts")) {
+        if(sql.startsWith("DELETE FROM admin_login_attempts")) {
+          if(this.loginAttempts?.ip_hash===values[0])this.loginAttempts=null;
+        } else if(sql.startsWith("INSERT INTO admin_login_attempts")) {
           const [ipHash,timestamp,t1,t2,t3,t4,t5,t6]=values;
           const previous=this.loginAttempts;
           const reset=!previous||timestamp-previous.window_started_at>=900000;
@@ -113,7 +115,7 @@ describe("VELOZA Worker test-mode job flow",()=>{
   it("serves the administrator dashboard from root and /admin",async()=>{
     const env=testEnv();
     const root=await worker.fetch(new Request("https://veloza.test/"),env);
-    expect(root.status).toBe(200);expect(await root.text()).toContain("VELOZA ADMIN");
+    expect(root.status).toBe(200);expect(await root.text()).toContain("VELOZA ADMIN");expect(root.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
     const admin=await worker.fetch(new Request("https://veloza.test/admin"),env);
     expect(admin.status).toBe(200);expect(admin.headers.get("cache-control")).toBe("no-store");
   });

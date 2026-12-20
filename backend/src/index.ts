@@ -42,6 +42,7 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
       const bootstrapped=await env.DB.prepare("SELECT password_hash,salt,iterations FROM admin_credentials WHERE id=1").first<any>();
       if(!bootstrapped||!await verifyAdminPassword(body.password,bootstrapped)) return json({error:"ADMIN_BOOTSTRAP_CONFLICT"},409);
     }
+    await env.DB.prepare("DELETE FROM admin_login_attempts WHERE ip_hash=?").bind(ipKey).run();
     const credential=await env.DB.prepare("SELECT updated_at FROM admin_credentials WHERE id=1").first<any>();
     if(!credential?.updated_at)return json({error:"ADMIN_CREDENTIAL_NOT_FOUND"},503);
     return json({token:await makeToken(env,credential.updated_at)});
@@ -152,7 +153,10 @@ export default { async fetch(req:Request,env:Env):Promise<Response> {
     const headers=new Headers(res.headers);
     headers.set("access-control-allow-origin","*");headers.set("access-control-allow-methods","GET,POST,PUT,OPTIONS");headers.set("access-control-allow-headers","content-type,authorization");
     headers.set("x-content-type-options","nosniff");headers.set("referrer-policy","no-referrer");headers.set("x-frame-options","DENY");
-    if(url.pathname==="/"||url.pathname==="/admin"||url.pathname==="/admin/")headers.set("cache-control","no-store");
+    if(url.pathname==="/"||url.pathname==="/admin"||url.pathname==="/admin/"){
+      headers.set("cache-control","no-store");
+      headers.set("content-security-policy","default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+    }
     return new Response(res.body,{status:res.status,headers});
   } catch(e) {
     const message=e instanceof Error?e.message:"INTERNAL_ERROR";
