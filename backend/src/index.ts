@@ -152,7 +152,7 @@ export default { async fetch(req:Request,env:Env):Promise<Response> {
   const url=new URL(req.url);
   try {
     if(req.method==="OPTIONS") return new Response(null,{status:204,headers:{"access-control-allow-origin":"*","access-control-allow-methods":"GET,POST,PUT,OPTIONS","access-control-allow-headers":"content-type,authorization"}});
-    const isAdminApi=url.pathname==="/admin/login"||url.pathname==="/admin/password"||url.pathname==="/admin/config"||url.pathname.startsWith("/admin/providers/");
+    const isAdminApi=url.pathname==="/admin/login"||url.pathname==="/admin/password"||url.pathname==="/admin/config"||url.pathname==="/admin/overview"||url.pathname.startsWith("/admin/providers/");
     let res:Response;
     if(isAdminApi) res=await adminRoutes(req,env,url);
     else if((url.pathname==="/"||url.pathname==="/admin"||url.pathname==="/admin/")&&req.method==="GET") {
