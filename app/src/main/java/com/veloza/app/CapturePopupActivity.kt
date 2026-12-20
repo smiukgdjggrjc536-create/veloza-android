@@ -197,7 +197,7 @@ private fun CapturePopup(
                 ) {
                     Icon(Icons.Outlined.Download, contentDescription = null)
                     Spacer(Modifier.width(9.dp))
-                    Text(if (loading) "Please wait..." else if (backendSource != null) "Find available formats" else "Download Now")
+                    Text(if (loading) "Please wait..." else if (resolution?.action == SourceAction.DIRECT_DOWNLOAD) "Download Now" else "Find available formats")
                 }
                 backendJob?.takeIf { it.options.isNotEmpty() }?.let { job ->
                     Text("AVAILABLE FORMATS", color = PopupMuted, style = MaterialTheme.typography.labelSmall)
