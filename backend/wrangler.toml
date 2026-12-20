@@ -11,7 +11,7 @@ TEST_MODE = "true"
 [[d1_databases]]
 binding = "DB"
 database_name = "veloza-db"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "7cb10adf-9c67-4441-8d3a-6c7b35850361"
 
 [[r2_buckets]]
 binding = "MEDIA"
