@@ -23,7 +23,7 @@ To switch to live provider routing later, set `TEST_MODE=false`, configure the p
 
 The Worker POSTs `{"url","jobId"}` to the configured HTTPS endpoint. The provider responds with `{"status":"ready","options":[{"id","label","mimeType","estimatedBytes"}],"providerJobId":"..."}`. Selection is POSTed to `<endpoint>/select` with `{"providerJobId","optionId","jobId"}`; the provider must return a short-lived HTTPS delivery URL for media it is authorized to provide.
 
-Live endpoints must be HTTPS and their hostnames must be listed in the `PROVIDER_HOST_ALLOWLIST` Worker secret. Public Android requests cannot supply provider endpoints.
+Live provider endpoints must be HTTPS and their hostnames must be listed in the `PROVIDER_HOST_ALLOWLIST` Worker secret. Returned media delivery URLs must also be HTTPS and use a hostname listed in the `DELIVERY_HOST_ALLOWLIST` Worker secret. Public Android requests cannot supply provider endpoints. Job records expire after 30 minutes; expired jobs are marked failed with `JOB_EXPIRED` and cannot be selected. The admin token secret must contain at least 32 characters.
 
 ## Deploy prerequisites
 

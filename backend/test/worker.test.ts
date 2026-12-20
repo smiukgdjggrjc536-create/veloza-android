@@ -25,6 +25,8 @@ class MemoryDB {
         if(sql.startsWith("INSERT INTO jobs")) {
           const [id,source,input_url,status,provider_job_id,options_json,created_at,updated_at,expires_at]=values;
           this.jobs.set(id,{id,source,input_url,status,provider_job_id,options_json,created_at,updated_at,expires_at});
+        } else if(sql.startsWith("UPDATE jobs SET status='failed'")) {
+          const [updated_at,id]=values;const job=this.jobs.get(id);if(job)Object.assign(job,{status:"failed",error_code:"JOB_EXPIRED",updated_at});
         } else if(sql.startsWith("UPDATE jobs SET status='ready'")) {
           const [selected_option_id,result_url,updated_at,id]=values;
           const job=this.jobs.get(id);
@@ -38,7 +40,7 @@ class MemoryDB {
 }
 function testEnv() {
   return {DB:new MemoryDB(),TEST_MODE:"true",TEST_MEDIA_URL:"https://media.example.test/sample.mp4",
-    ADMIN_PASSWORD:"test-password",TOKEN_SECRET:"unit-test-secret"} as unknown as Env;
+    ADMIN_PASSWORD:"test-password",TOKEN_SECRET:"unit-test-secret-with-at-least-32-characters"} as unknown as Env;
 }
 describe("VELOZA Worker test-mode job flow",()=>{
   it("creates a TikTok test job, returns options, and delivers the selected sample",async()=>{
@@ -69,6 +71,15 @@ describe("VELOZA Worker test-mode job flow",()=>{
     const invalid=await worker.fetch(new Request("https://veloza.test/v1/jobs",{method:"POST",
       headers:{"content-type":"application/json"},body:JSON.stringify({source:"tiktok",url:"https://youtu.be/demo123"})}),env);
     expect(invalid.status).toBe(400);
+  });
+  it("expires jobs and blocks selection after expiry",async()=>{
+    const env=testEnv();
+    const created=await worker.fetch(new Request("https://veloza.test/v1/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({source:"tiktok",url:"https://www.tiktok.com/@demo/video/456"})}),env);
+    const data:any=await created.json();const job=(env.DB as any).jobs.get(data.jobId);job.expires_at="2000-01-01T00:00:00.000Z";
+    const selected=await worker.fetch(new Request("https://veloza.test/v1/jobs/"+data.jobId+"/select",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({optionId:"test-1080-mp4"})}),env);
+    expect(selected.status).toBe(410);expect((await selected.json() as any).error).toBe("JOB_EXPIRED");
+    const status=await worker.fetch(new Request("https://veloza.test/v1/jobs/"+data.jobId),env);const state:any=await status.json();
+    expect(state.status).toBe("failed");expect(state.errorCode).toBe("JOB_EXPIRED");
   });
   it("returns health and provider mode",async()=>{
     const env=testEnv();

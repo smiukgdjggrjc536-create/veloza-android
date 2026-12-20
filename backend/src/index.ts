@@ -6,6 +6,7 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
   if(url.pathname==="/admin/login"&&req.method==="POST") {
     const body=await readJson(req,4096);
     if(!env.ADMIN_PASSWORD||typeof body.password!=="string"||body.password!==env.ADMIN_PASSWORD) return json({error:"INVALID_CREDENTIALS"},401);
+    if(typeof env.TOKEN_SECRET!=="string"||env.TOKEN_SECRET.length<32) return json({error:"TOKEN_SECRET_MUST_BE_AT_LEAST_32_CHARACTERS"},503);
     return json({token:await makeToken(env)});
   }
   if(!await validToken(env,req)) return json({error:"UNAUTHORIZED"},401);
@@ -58,6 +59,10 @@ async function publicRoutes(req:Request,env:Env,url:URL) {
   if(parts.length===5&&parts[1]==="v1"&&parts[2]==="jobs"&&parts[4]==="select"&&req.method==="POST") {
     const row=await env.DB.prepare("SELECT * FROM jobs WHERE id=?").bind(parts[3]).first<any>();
     if(!row) return json({error:"JOB_NOT_FOUND"},404);
+    if(Date.parse(row.expires_at)<=Date.now()) {
+      await env.DB.prepare("UPDATE jobs SET status='failed',error_code='JOB_EXPIRED',updated_at=? WHERE id=?").bind(now(),row.id).run();
+      return json({error:"JOB_EXPIRED",status:"failed"},410);
+    }
     if(row.status!=="awaiting_selection") return json({error:"JOB_NOT_SELECTABLE"},409);
     const body=await readJson(req,4096),options=JSON.parse(row.options_json||"[]");
     if(typeof body.optionId!=="string"||!options.some((o:any)=>o.id===body.optionId)) return json({error:"INVALID_OPTION"},400);
@@ -71,6 +76,10 @@ async function publicRoutes(req:Request,env:Env,url:URL) {
   if(parts.length===4&&parts[1]==="v1"&&parts[2]==="jobs"&&req.method==="GET") {
     const row=await env.DB.prepare("SELECT id,source,status,options_json,error_code,expires_at,selected_option_id FROM jobs WHERE id=?").bind(parts[3]).first<any>();
     if(!row) return json({error:"JOB_NOT_FOUND"},404);
+    if(Date.parse(row.expires_at)<=Date.now() && row.status!=="failed") {
+      await env.DB.prepare("UPDATE jobs SET status='failed',error_code='JOB_EXPIRED',updated_at=? WHERE id=?").bind(now(),row.id).run();
+      row.status="failed";row.error_code="JOB_EXPIRED";
+    }
     return json({jobId:row.id,source:row.source,status:row.status,options:row.options_json?JSON.parse(row.options_json):[],selectedOptionId:row.selected_option_id,errorCode:row.error_code,expiresAt:row.expires_at});
   }
   return json({error:"NOT_FOUND"},404);
