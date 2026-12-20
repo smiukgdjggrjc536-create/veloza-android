@@ -1,5 +1,6 @@
 import type {Env,ProviderOption,Source} from "./types";
 import {allowedEndpoint,isTestMode,validDeliveryUrl} from "./security";
+import { storeProviderMedia } from "./storage";
 export async function getProvider(env:Env,source:Source){return env.DB.prepare("SELECT source,display_name,endpoint,enabled,authorization_note FROM providers WHERE source=?").bind(source).first<any>();}
 const testOptions:ProviderOption[]=[
 {id:"test-1080-mp4",label:"1080p · MP4 · TEST SAMPLE",mimeType:"video/mp4",estimatedBytes:2500000},
@@ -27,5 +28,6 @@ export async function selectOption(env:Env,source:Source,job:any,optionId:string
  const r=await fetch(endpoint,{method:"POST",redirect:"manual",signal:AbortSignal.timeout(12000),headers:{"content-type":"application/json"},body:JSON.stringify({providerJobId:job.provider_job_id,optionId,jobId:job.id})});
  if(!r.ok)throw new Error("PROVIDER_SELECTION_FAILED");const result=await r.json<any>();
  if(typeof result.downloadUrl!=="string"||!validDeliveryUrl(result.downloadUrl,env))throw new Error("INVALID_DELIVERY_URL");
- return{downloadUrl:new URL(result.downloadUrl).toString(),expiresAt:result.expiresAt||job.expires_at,testMode:false};
+ const stored = await storeProviderMedia(env,new URL(result.downloadUrl).toString(),job.id,typeof result.mimeType==="string"?result.mimeType:"application/octet-stream");
+ return{downloadUrl:stored.downloadUrl,expiresAt:stored.expiresAt,testMode:false,objectKey:stored.key};
 }
