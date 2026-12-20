@@ -18,6 +18,7 @@ For an existing D1 database, apply migrations `0002_admin_credentials.sql` and `
 - `GET /v1/providers` — source capabilities.
 - `POST /v1/jobs` — JSON `{"url":"https://...","source":"tiktok|youtube"}`.
 - `GET /v1/jobs/:id` — job status and options.
+- `POST /v1/jobs/:id/cancel` — cancel a pending or awaiting-selection job.
 - `POST /v1/jobs/:id/select` — JSON `{"optionId":"test-1080-mp4"}`.
 - `POST /admin/login` — JSON `{"password":"..." }`.
 - `GET /admin/config` — admin configuration.
@@ -42,3 +43,8 @@ The Worker currently uses Cloudflare D1 for job and administrator metadata. No R
 4. Deploy from this directory with `wrangler deploy`.
 
 Never commit credentials or tokens. The Android app's `main` branch is not modified by this backend work.
+
+
+## SSSTik integration boundary
+
+`https://ssstik.io/` is currently treated as an external website, not as a supported backend API. Its public page documents a browser form workflow, but no supported public API contract was found. VELOZA does not automate undocumented form posts, CAPTCHA tokens, or browser challenge headers. Built-in TEST MODE remains the end-to-end backend test until SSSTik provides an authorized API or explicitly permitted integration method. Only download content you own or have permission to save.
