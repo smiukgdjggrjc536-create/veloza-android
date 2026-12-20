@@ -1,20 +1,42 @@
 <!doctype html>
 <html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>VELOZA Admin</title>
 <style>
-:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#0b1018;color:#edf2f8}*{box-sizing:border-box}body{max-width:900px;margin:24px auto;padding:0 14px}
-.card{background:#131d2a;border:1px solid #26364a;border-radius:14px;padding:18px;margin:14px 0}label{display:block;margin:12px 0 6px;color:#b7c6d6}
-input,textarea{width:100%;padding:11px;border-radius:8px;border:1px solid #35485e;background:#0b1420;color:white}textarea{min-height:76px;resize:vertical}
-button{padding:11px 16px;border:0;border-radius:8px;background:#7cc4ff;color:#06111c;font-weight:700;margin:10px 8px 0 0;cursor:pointer}button:disabled{opacity:.55;cursor:wait}
-.muted{color:#9fb0c3}.status{white-space:pre-wrap;margin-top:12px}.provider{border-top:1px solid #26364a;padding:12px 0}.provider h3{margin:4px 0}
-small{color:#9fb0c3}
-</style></head><body><h1>VELOZA · Admin Dashboard</h1>
-<p class="muted">ব্যাকএন্ড নিয়ন্ত্রণ · পাসওয়ার্ড ও Provider সেটিংস</p>
-<section class="card" id="login"><h2>অ্যাডমিন লগইন</h2><label for="password">পাসওয়ার্ড</label><input id="password" type="password" autocomplete="current-password" maxlength="256"><button id="loginButton">লগইন</button><div id="loginStatus" class="status" role="status"></div></section>
+:root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#07111f;color:#eef5ff;font-synthesis:none}
+*{box-sizing:border-box}body{min-height:100vh;margin:0;padding:36px 18px;background:radial-gradient(ellipse at 12% 8%,rgba(28,126,214,.22),transparent 34%),radial-gradient(ellipse at 90% 90%,rgba(19,184,166,.13),transparent 35%),#07111f}
+button,input,textarea{font:inherit}.page{width:min(1080px,100%);margin:0 auto}.brand{display:flex;align-items:center;gap:12px;margin:0 0 34px}
+.brand-mark{display:grid;place-items:center;width:44px;height:44px;border-radius:14px;background:linear-gradient(135deg,#49d6d0,#4a91ff);color:#041321;font-weight:900;font-size:20px;box-shadow:0 8px 28px #1b9fbd40}
+.brand-name{font-size:17px;font-weight:850;letter-spacing:.16em}.brand-caption{display:block;color:#8fa9c4;font-size:11px;letter-spacing:.12em;margin-top:3px}
+.login-layout{display:grid;grid-template-columns:1.08fr .92fr;gap:22px;align-items:stretch}
+.welcome,.card{background:linear-gradient(145deg,rgba(19,37,59,.96),rgba(11,24,41,.96));border:1px solid rgba(133,174,215,.16);border-radius:22px;box-shadow:0 24px 70px #0005}
+.welcome{padding:clamp(26px,5vw,54px);display:flex;flex-direction:column;justify-content:center;min-height:390px;position:relative;overflow:hidden}
+.welcome:after{content:"";position:absolute;width:240px;height:240px;border:1px solid #4ad6d044;border-radius:50%;right:-90px;bottom:-110px;box-shadow:0 0 0 24px #4ad6d00b,0 0 0 50px #4ad6d008}
+.eyebrow{color:#61d9d1;font-size:12px;font-weight:800;letter-spacing:.18em;text-transform:uppercase}
+.welcome h1{font-size:clamp(32px,5vw,52px);line-height:1.08;letter-spacing:-.04em;margin:18px 0 16px}
+.welcome p{color:#a8bdd2;line-height:1.8;max-width:430px;margin:0}
+.feature-list{display:grid;gap:12px;margin:30px 0 0;padding:0;list-style:none;color:#d5e5f5;font-size:14px}
+.feature-list li{display:flex;align-items:center;gap:10px}.feature-dot{width:8px;height:8px;border-radius:50%;background:#54d8c9;box-shadow:0 0 12px #54d8c9}
+#login{padding:clamp(24px,4vw,38px);display:flex;flex-direction:column;justify-content:center}
+h2{font-size:23px;margin:0 0 8px;letter-spacing:-.02em}.login-copy{color:#91a9c1;font-size:13px;line-height:1.6;margin:0 0 22px}
+label{display:block;margin:15px 0 8px;color:#b9cde1;font-size:13px;font-weight:650}
+input,textarea{width:100%;padding:13px 14px;border-radius:11px;border:1px solid #2b4560;background:#081625;color:#f5f9ff;outline:none;transition:border-color .18s,box-shadow .18s}
+input:focus,textarea:focus{border-color:#53cfc8;box-shadow:0 0 0 3px #53cfc822}textarea{min-height:90px;resize:vertical}
+button{padding:12px 18px;border:0;border-radius:11px;background:linear-gradient(110deg,#56d9cf,#77baff);color:#061522;font-weight:800;margin:18px 8px 0 0;cursor:pointer;transition:transform .18s,filter .18s}
+button:hover{filter:brightness(1.08);transform:translateY(-1px)}button:disabled{opacity:.55;cursor:wait;transform:none}
+#loginButton{width:100%;margin:22px 0 0;padding:14px}.status{white-space:pre-wrap;margin-top:12px;color:#ffcf9b;font-size:13px;line-height:1.5}
+.muted,.login-foot{color:#91a9c1} .login-foot{font-size:11px;margin:18px 0 0;text-align:center}
+#settings{margin-top:8px;padding:clamp(20px,4vw,34px)}#settings>.card{background:#0b1a2b;border-color:#243d56;box-shadow:none}
+#settings h2{margin-bottom:10px}.provider{border-top:1px solid #263d54;padding:18px 0}.provider h3{margin:4px 0 10px}
+small{color:#91a9c1}#overview{margin:22px 0;padding:20px}#overview h3{margin-top:0}#logoutButton{background:#263b52;color:#eaf4ff}
+[hidden]{display:none!important}
+@media(max-width:720px){body{padding:22px 14px}.brand{margin-bottom:22px}.login-layout{grid-template-columns:1fr;gap:14px}.welcome{min-height:auto;padding:28px}.welcome h1{font-size:35px}.feature-list{margin-top:22px}#login{padding:25px}.login-foot{margin-bottom:0}}
+</style></head><body><main class="page"><header class="brand"><div class="brand-mark">V</div><div><div class="brand-name">VELOZA</div><span class="brand-caption">CONTROL CENTER</span></div></header>
+<div class="login-layout" id="loginLayout"><section class="welcome"><span class="eyebrow">VELOZA · ADMIN</span><h1>সবকিছু নিয়ন্ত্রণে, এক জায়গায়।</h1><p>তোমার VELOZA ব্যাকএন্ড, Provider এবং কাজের অবস্থা নিরাপদে পরিচালনার জন্য অ্যাডমিন কন্ট্রোল সেন্টার।</p><ul class="feature-list"><li><span class="feature-dot"></span> সার্ভার ও কাজের সারসংক্ষেপ</li><li><span class="feature-dot"></span> Provider কনফিগারেশন</li><li><span class="feature-dot"></span> নিরাপদ অ্যাডমিন অ্যাক্সেস</li></ul></section>
+<section class="card" id="login"><span class="eyebrow">SECURE ACCESS</span><h2>অ্যাডমিন লগইন</h2><p class="login-copy">কন্ট্রোল প্যানেলে প্রবেশ করতে তোমার অ্যাডমিন পাসওয়ার্ড দাও।</p><label for="password">পাসওয়ার্ড</label><input id="password" type="password" autocomplete="current-password" maxlength="256" placeholder="অ্যাডমিন পাসওয়ার্ড"><button id="loginButton">নিরাপদে লগইন করুন</button><div id="loginStatus" class="status" role="status"></div><p class="login-foot">শুধুমাত্র অনুমোদিত অ্যাডমিনের জন্য</p></section></div>
 <section class="card" id="settings" hidden><h2>সার্ভার অবস্থা</h2><p id="mode" class="muted"></p>
 <div class="card" id="overview"><h3>কাজের সারসংক্ষেপ</h3><p id="jobTotals" class="muted">লোড হচ্ছে…</p><div id="recentJobs"></div></div><p class="muted">Live Provider চালু করতে Worker-এর PROVIDER_HOST_ALLOWLIST secret-এ endpoint host আগে অনুমোদন করতে হবে। TEST MODE-এ Live Provider সেটিংস পরিবর্তন বন্ধ থাকে।</p>
 <div id="providerList"></div>
 <section class="card"><h3>অ্যাডমিন পাসওয়ার্ড পরিবর্তন</h3><label for="currentPassword">বর্তমান পাসওয়ার্ড</label><input id="currentPassword" type="password" autocomplete="current-password" maxlength="256"><label for="newPassword">নতুন পাসওয়ার্ড (১২–২৫৬ অক্ষর)</label><input id="newPassword" type="password" autocomplete="new-password" minlength="12" maxlength="256"><label for="confirmPassword">নতুন পাসওয়ার্ড নিশ্চিত করুন</label><input id="confirmPassword" type="password" autocomplete="new-password" minlength="12" maxlength="256"><button id="changePasswordButton">পাসওয়ার্ড আপডেট</button><div id="passwordStatus" class="status" role="status"></div></section>
-<button id="logoutButton">লগআউট</button><div id="status" class="status" role="status"></div></section>
+<button id="logoutButton">লগআউট</button><div id="status" class="status" role="status"></div></section></main>
 <script>
 "use strict";
 let token="";
