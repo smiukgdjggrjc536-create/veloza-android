@@ -110,19 +110,20 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
     return json({testMode:isTestMode(env),providers:out});
   }
   if(url.pathname==="/admin/providers"&&req.method==="POST") {
-    const body=await readJson(req,8192);
-    const source=String(body.source||"").trim().toLowerCase();
-    const displayName=String(body.displayName||"").trim();
-    if(!/^[a-z0-9][a-z0-9_-]{1,39}$/.test(source)) return json({error:"INVALID_PROVIDER_ID"},400);
-    if(!displayName||displayName.length>80) return json({error:"INVALID_PROVIDER_NAME"},400);
-    if(typeof body.endpoint!=="string"||!body.endpoint.trim()) return json({error:"ENDPOINT_REQUIRED"},400);
-    let endpoint:string;try { endpoint=allowedEndpoint(body.endpoint.trim(),env); } catch(e) { return json({error:e instanceof Error?e.message:"INVALID_PROVIDER_ENDPOINT"},400); }
-    const note=typeof body.authorizationNote==="string"?body.authorizationNote.trim():"";
-    if(note.length>500) return json({error:"AUTHORIZATION_NOTE_TOO_LONG"},400);
+    const body=await readJson(req,4096);
+    if(typeof body.websiteUrl!=="string"||!body.websiteUrl.trim()) return json({error:"PROVIDER_WEBSITE_URL_REQUIRED"},400);
+    let websiteUrl: string;
+    try { websiteUrl=allowedEndpoint(body.websiteUrl.trim(),env); } catch(e) { return json({error:e instanceof Error?e.message:"INVALID_PROVIDER_WEBSITE_URL"},400); }
+    const parsed=new URL(websiteUrl);
+    const host=parsed.hostname.toLowerCase().replace(/^www\\./,"");
+    const source=host.replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,40);
+    const displayName=host;
+    if(!sourceOk(source)) return json({error:"INVALID_PROVIDER_WEBSITE_HOST"},400);
     try {
-      await env.DB.prepare("INSERT INTO providers(source,display_name,endpoint,enabled,authorization_note,updated_at,url_hosts) VALUES(?,?,?,?,?,?,?)").bind(source,displayName,endpoint,body.enabled===false?0:1,note,now(),String(body.urlHosts||"").trim()).run();
-    } catch { return json({error:"PROVIDER_ID_ALREADY_EXISTS"},409); }
-    return json({ok:true,source,displayName,enabled:body.enabled!==false},201);
+      await env.DB.prepare("INSERT INTO providers(source,display_name,endpoint,enabled,authorization_note,updated_at,url_hosts) VALUES(?,?,?,0,?,?,?)")
+        .bind(source,displayName,websiteUrl,"Website saved; processing adapter not yet verified.",now(),"").run();
+    } catch { return json({error:"PROVIDER_ALREADY_EXISTS"},409); }
+    return json({ok:true,source,displayName,websiteUrl,enabled:false,processingReady:false},201);
   }
   const parts=url.pathname.split("/");
   if(parts.length===4&&parts[1]==="admin"&&parts[2]==="providers"&&/^[a-z0-9][a-z0-9_-]{1,39}$/.test(parts[3])&&req.method==="PUT") {
