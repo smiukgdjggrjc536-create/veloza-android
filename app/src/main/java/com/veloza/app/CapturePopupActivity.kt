@@ -167,13 +167,17 @@ private fun CapturePopup(
                     onClick = {
                         if (url.isBlank()) {
                             feedback = "আগে ভিডিওর লিংক দিন।"
+                        } else if (resolution?.action == SourceAction.DIRECT_DOWNLOAD) {
+                            feedback = onDownload(url)
                         } else if (resolution != null && resolution.action != SourceAction.INVALID_URL) {
                             scope.launch {
                                 loading = true
                                 feedback = "Backend-এ provider খোঁজা হচ্ছে..."
                                 backendJob = null
                                 try {
-                                    val providerSource = knownBackendSource ?: BackendApi.findProviderSource(url.trim())\n                                    if (providerSource == null) { feedback = resolution.message; return@launch }\n                                    val job = BackendApi.createJob(providerSource, url.trim())
+                                    val providerSource = knownBackendSource ?: BackendApi.findProviderSource(url.trim())
+                                    if (providerSource == null) { feedback = resolution.message; return@launch }
+                                    val job = BackendApi.createJob(providerSource, url.trim())
                                     backendJob = job
                                     feedback = when (job.status) {
                                         "awaiting_selection" -> if (job.options.isEmpty()) "কোনো format পাওয়া যায়নি।" else "যে format চান সেটি নির্বাচন করুন।"
@@ -186,8 +190,6 @@ private fun CapturePopup(
                                     loading = false
                                 }
                             }
-                        } else if (resolution?.action == SourceAction.DIRECT_DOWNLOAD) {
-                            feedback = onDownload(url)
                         } else {
                             feedback = resolution?.message ?: "লিংক যাচাই করুন।"
                         }
