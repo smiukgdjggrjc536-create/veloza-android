@@ -47,8 +47,8 @@ export async function verifyAdminPassword(password:string,record:any){
 }
 export function allowedEndpoint(raw:string,env:Env){
  const u=new URL(raw);
- const host=u.hostname.toLowerCase().replace(/^\\[|\\]$/g,"");
- const ipLiteral=/^\\d{1,3}(?:\\.\\d{1,3}){3}$/.test(host)||host.includes(":");
+ const host=u.hostname.toLowerCase();
+ const ipLiteral=/^[0-9]{1,3}([.][0-9]{1,3}){3}$/.test(host)||host.includes(":");
  const blockedHost=host==="localhost"||host.endsWith(".localhost")||host.endsWith(".local")||host.endsWith(".internal")||host==="metadata.google.internal";
  if(u.protocol!=="https:"||u.username||u.password||ipLiteral||blockedHost||!host.includes("."))throw new Error("INVALID_PROVIDER_ENDPOINT");
  return u.toString().endsWith("/")?u.toString().slice(0,-1):u.toString();
