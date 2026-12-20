@@ -30,12 +30,15 @@ The Worker POSTs `{"url","jobId"}` to the configured HTTPS endpoint. The provide
 
 Live provider endpoints must be HTTPS and their hostnames must be listed in the `PROVIDER_HOST_ALLOWLIST` Worker secret. Returned media delivery URLs must also be HTTPS and use a hostname listed in the `DELIVERY_HOST_ALLOWLIST` Worker secret. Public Android requests cannot supply provider endpoints. Job records expire after 30 minutes; expired jobs are marked failed with `JOB_EXPIRED` and cannot be selected.
 
+## Storage status
+
+The Worker currently uses Cloudflare D1 for job and administrator metadata. No R2 bucket is required or bound. Filebase object-storage credentials and upload/download routes have not yet been integrated; do not add Filebase credentials until the storage adapter and access-control design are implemented. This avoids exposing private bucket access through public endpoints.
+
 ## Deploy prerequisites
 
-1. Create Cloudflare D1 database and R2 bucket.
-2. Replace `database_id` in `wrangler.toml`.
-3. Set Worker secrets `ADMIN_PASSWORD` and `TOKEN_SECRET` (and provider host allowlists for live mode); set `TEST_MEDIA_URL` as a Worker variable when using test mode.
-4. Apply schema: `wrangler d1 execute veloza-db --file=./schema.sql` (new DB), or apply the migration for an existing DB.
-5. Deploy from this directory with `wrangler deploy`.
+1. Create the Cloudflare D1 database and confirm its ID in `wrangler.toml`.
+2. Set Worker secrets `ADMIN_PASSWORD` and `TOKEN_SECRET` (at least 32 characters); set `TEST_MEDIA_URL` as a Worker variable when using test mode.
+3. Apply schema: `wrangler d1 execute veloza-db --file=./schema.sql` (new DB), or apply the migrations for an existing DB.
+4. Deploy from this directory with `wrangler deploy`.
 
 Never commit credentials or tokens. The Android app's `main` branch is not modified by this backend work.
