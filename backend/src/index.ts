@@ -1,15 +1,37 @@
 import type { Env, Source } from "./types";
-import { json, now, makeId, makeToken, validToken, readJson, validSourceUrl, isTestMode, allowedEndpoint } from "./security";
+import { json, now, makeId, makeToken, validToken, readJson, validSourceUrl, isTestMode, allowedEndpoint, hashAdminPassword, verifyAdminPassword } from "./security";
 import { resolveJob, selectOption } from "./providers";
 const sourceOk=(s:string):s is Source=>s==="tiktok"||s==="youtube";
 async function adminRoutes(req:Request,env:Env,url:URL) {
   if(url.pathname==="/admin/login"&&req.method==="POST") {
     const body=await readJson(req,4096);
-    if(!env.ADMIN_PASSWORD||typeof body.password!=="string"||body.password!==env.ADMIN_PASSWORD) return json({error:"INVALID_CREDENTIALS"},401);
+    if(typeof body.password!=="string"||body.password.length>256) return json({error:"INVALID_CREDENTIALS"},401);
+    const stored=await env.DB.prepare("SELECT password_hash,salt,iterations FROM admin_credentials WHERE id=1").first<any>();
+    if(stored) {
+      if(!await verifyAdminPassword(body.password,stored)) return json({error:"INVALID_CREDENTIALS"},401);
+    } else {
+      if(!env.ADMIN_PASSWORD||body.password!==env.ADMIN_PASSWORD) return json({error:"INVALID_CREDENTIALS"},401);
+      const hashed=await hashAdminPassword(body.password);
+      await env.DB.prepare("INSERT OR IGNORE INTO admin_credentials(id,password_hash,salt,iterations,updated_at) VALUES(1,?,?,?,?)")
+        .bind(hashed.passwordHash,hashed.salt,hashed.iterations,now()).run();
+      const bootstrapped=await env.DB.prepare("SELECT password_hash,salt,iterations FROM admin_credentials WHERE id=1").first<any>();
+      if(!bootstrapped||!await verifyAdminPassword(body.password,bootstrapped)) return json({error:"ADMIN_BOOTSTRAP_CONFLICT"},409);
+    }
     if(typeof env.TOKEN_SECRET!=="string"||env.TOKEN_SECRET.length<32) return json({error:"TOKEN_SECRET_MUST_BE_AT_LEAST_32_CHARACTERS"},503);
     return json({token:await makeToken(env)});
   }
   if(!await validToken(env,req)) return json({error:"UNAUTHORIZED"},401);
+  if(url.pathname==="/admin/password"&&req.method==="POST") {
+    const body=await readJson(req,4096);
+    if(typeof body.currentPassword!=="string"||typeof body.newPassword!=="string") return json({error:"PASSWORD_FIELDS_REQUIRED"},400);
+    if(body.newPassword.length<12||body.newPassword.length>256) return json({error:"NEW_PASSWORD_MUST_BE_12_TO_256_CHARACTERS"},400);
+    const stored=await env.DB.prepare("SELECT password_hash,salt,iterations FROM admin_credentials WHERE id=1").first<any>();
+    if(!stored||!await verifyAdminPassword(body.currentPassword,stored)) return json({error:"CURRENT_PASSWORD_INCORRECT"},401);
+    const hashed=await hashAdminPassword(body.newPassword);
+    await env.DB.prepare("UPDATE admin_credentials SET password_hash=?,salt=?,iterations=?,updated_at=? WHERE id=1")
+      .bind(hashed.passwordHash,hashed.salt,hashed.iterations,now()).run();
+    return json({ok:true,message:"ADMIN_PASSWORD_UPDATED"});
+  }
   if(url.pathname==="/admin/config"&&req.method==="GET") {
     const rows=await env.DB.prepare("SELECT source,display_name,endpoint,enabled,authorization_note FROM providers").all<any>();
     const out:Record<string,unknown>={};

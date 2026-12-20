@@ -4,6 +4,7 @@ import type { Env } from "../src/types";
 
 class MemoryDB {
   jobs = new Map<string, any>();
+  adminCredential:any=null;
   providers = [
     {source:"tiktok",display_name:"TikTok",enabled:0},
     {source:"youtube",display_name:"YouTube",enabled:0}
@@ -18,11 +19,16 @@ class MemoryDB {
       },
       first:async()=>{
         if(sql.includes("FROM jobs WHERE id=?")) return this.jobs.get(values[0])||null;
+        if(sql.includes("FROM admin_credentials")) return this.adminCredential;
         if(sql.includes("FROM providers")) return this.providers.find(p=>p.source===values[0])||null;
         return null;
       },
       run:async()=>{
-        if(sql.startsWith("INSERT INTO jobs")) {
+        if(sql.startsWith("INSERT OR IGNORE INTO admin_credentials")) {
+          if(!this.adminCredential)this.adminCredential={password_hash:values[0],salt:values[1],iterations:values[2],updated_at:values[3]};
+        } else if(sql.startsWith("UPDATE admin_credentials")) {
+          this.adminCredential={password_hash:values[0],salt:values[1],iterations:values[2],updated_at:values[3]};
+        } else if(sql.startsWith("INSERT INTO jobs")) {
           const [id,source,input_url,status,provider_job_id,options_json,created_at,updated_at,expires_at]=values;
           this.jobs.set(id,{id,source,input_url,status,provider_job_id,options_json,created_at,updated_at,expires_at});
         } else if(sql.startsWith("UPDATE jobs SET status='failed'")) {
@@ -40,7 +46,7 @@ class MemoryDB {
 }
 function testEnv() {
   return {DB:new MemoryDB(),TEST_MODE:"true",TEST_MEDIA_URL:"https://media.example.test/sample.mp4",
-    ADMIN_PASSWORD:"test-password",TOKEN_SECRET:"unit-test-secret-with-at-least-32-characters"} as unknown as Env;
+    ADMIN_PASSWORD:"temporary-bootstrap-password",TOKEN_SECRET:"unit-test-secret-with-at-least-32-characters"} as unknown as Env;
 }
 describe("VELOZA Worker test-mode job flow",()=>{
   it("creates a TikTok test job, returns options, and delivers the selected sample",async()=>{
@@ -87,5 +93,26 @@ describe("VELOZA Worker test-mode job flow",()=>{
     expect((await health.json() as any).mode).toBe("test");
     const providers=await worker.fetch(new Request("https://veloza.test/v1/providers"),env);
     expect((await providers.json() as any).providers).toHaveLength(2);
+  });
+  it("bootstraps admin credentials once and allows password change from dashboard API",async()=>{
+    const env=testEnv();
+    const login=await worker.fetch(new Request("https://veloza.test/admin/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:"temporary-bootstrap-password"})}),env);
+    expect(login.status).toBe(200);const session:any=await login.json();expect(session.token).toBeTruthy();
+    expect((env.DB as any).adminCredential.password_hash).not.toBe("temporary-bootstrap-password");
+    const changed=await worker.fetch(new Request("https://veloza.test/admin/password",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+session.token},body:JSON.stringify({currentPassword:"temporary-bootstrap-password",newPassword:"a-new-admin-password-123"})}),env);
+    expect(changed.status).toBe(200);
+    const oldLogin=await worker.fetch(new Request("https://veloza.test/admin/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:"temporary-bootstrap-password"})}),env);
+    expect(oldLogin.status).toBe(401);
+    const newLogin=await worker.fetch(new Request("https://veloza.test/admin/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:"a-new-admin-password-123"})}),env);
+    expect(newLogin.status).toBe(200);
+  });
+  it("rejects weak new admin passwords and incorrect current passwords",async()=>{
+    const env=testEnv();
+    const login=await worker.fetch(new Request("https://veloza.test/admin/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:"temporary-bootstrap-password"})}),env);
+    const session:any=await login.json();
+    const weak=await worker.fetch(new Request("https://veloza.test/admin/password",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+session.token},body:JSON.stringify({currentPassword:"temporary-bootstrap-password",newPassword:"short"})}),env);
+    expect(weak.status).toBe(400);
+    const wrong=await worker.fetch(new Request("https://veloza.test/admin/password",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+session.token},body:JSON.stringify({currentPassword:"wrong-password",newPassword:"a-new-admin-password-123"})}),env);
+    expect(wrong.status).toBe(401);
   });
 });

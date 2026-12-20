@@ -21,6 +21,24 @@ export async function validToken(env:Env,req:Request){
  const expected=await hmac(env.TOKEN_SECRET,exp+"."+nonce);if(expected.length!==sig.length)return false;
  let diff=0;for(let i=0;i<expected.length;i++)diff|=expected.charCodeAt(i)^sig.charCodeAt(i);return diff===0;
 }
+const PASSWORD_ITERATIONS=210000;
+const toBase64=(bytes:Uint8Array)=>btoa(String.fromCharCode(...bytes));
+const fromBase64=(value:string)=>Uint8Array.from(atob(value),c=>c.charCodeAt(0));
+export async function hashAdminPassword(password:string){
+ const salt=crypto.getRandomValues(new Uint8Array(16));
+ const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);
+ const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt,iterations:PASSWORD_ITERATIONS,hash:"SHA-256"},key,256);
+ return{passwordHash:toBase64(new Uint8Array(bits)),salt:toBase64(salt),iterations:PASSWORD_ITERATIONS};
+}
+export async function verifyAdminPassword(password:string,record:any){
+ if(typeof record?.password_hash!=="string"||typeof record?.salt!=="string"||!Number.isSafeInteger(record?.iterations)||record.iterations<100000||record.iterations>1000000)return false;
+ try{
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);
+  const bits=new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2",salt:fromBase64(record.salt),iterations:record.iterations,hash:"SHA-256"},key,256));
+  const expected=fromBase64(record.password_hash);if(bits.length!==expected.length)return false;
+  let diff=0;for(let i=0;i<bits.length;i++)diff|=bits[i]^expected[i];return diff===0;
+ }catch{return false;}
+}
 export function allowedEndpoint(raw:string,env:Env){
  const u=new URL(raw),hosts=(env.PROVIDER_HOST_ALLOWLIST||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
  if(u.protocol!=="https:"||!hosts.includes(u.hostname.toLowerCase())||u.username||u.password)throw new Error("PROVIDER_HOST_NOT_ALLOWED");
