@@ -19,6 +19,10 @@ export async function selectOption(env:Env,source:Source,job:any,optionId:string
   const sample=env.TEST_MEDIA_URL;
   if(typeof sample!=="string"||!sample.trim())throw new Error("TEST_MEDIA_URL_NOT_CONFIGURED");
   if(!validDeliveryUrl(sample,env))throw new Error("INVALID_DELIVERY_URL");
+  if(env.FILEBASE_ACCESS_KEY&&env.FILEBASE_SECRET_KEY){
+   const stored=await storeProviderMedia(env,sample,job.id,"video/mp4");
+   return{downloadUrl:stored.downloadUrl,expiresAt:stored.expiresAt,testMode:true,objectKey:stored.key};
+  }
   return{downloadUrl:sample,expiresAt:new Date(Date.now()+600000).toISOString(),testMode:true};
  }
  const p=await getProvider(env,source);if(!p?.enabled||!p.endpoint||!job.provider_job_id)throw new Error("PROVIDER_NOT_READY");
