@@ -24,6 +24,19 @@ private val EnginePanel = Color(0xFF171323)
 private val EngineMuted = Color(0xFFAAA4B8)
 private val EngineAccent = Color(0xFFB45CFF)
 
+// Configuration-only models: credentials stay server-side and measured speed is supplied by a real engine.
+data class DownloadEngineConnectionConfig(
+    val serverBaseUrl: String,
+    val configured: Boolean = serverBaseUrl.startsWith("https://")
+)
+
+enum class DownloadSpeedUnit { KB_PER_SECOND, MB_PER_SECOND }
+
+data class DownloadSpeedConfiguration(
+    val displayUnit: DownloadSpeedUnit = DownloadSpeedUnit.KB_PER_SECOND,
+    val showWhenMeasured: Boolean = true
+)
+
 private object ProviderConfigStore {
     private const val PREFS = "veloza_provider_config"
     private const val KEY_TIKTOK_URLS = "tiktok_provider_urls"
