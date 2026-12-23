@@ -24,21 +24,46 @@ export async function storeProviderMedia(env: Env, sourceUrl: string, jobId: str
   const client = s3For(env);
   const upstream = await fetch(sourceUrl, { method: "GET", redirect: "manual", signal: AbortSignal.timeout(30000) });
   if (!upstream.ok || !upstream.body) throw new Error("MEDIA_SOURCE_UNAVAILABLE");
-  const length = Number(upstream.headers.get("content-length") || 0);
-  if (!Number.isSafeInteger(length) || length <= 0 || length > MAX_MEDIA_BYTES) {
+  const headerLength = upstream.headers.get("content-length");
+  const declaredLength = headerLength ? Number(headerLength) : 0;
+  if (headerLength && (!Number.isSafeInteger(declaredLength) || declaredLength <= 0 || declaredLength > MAX_MEDIA_BYTES)) {
     await upstream.body.cancel();
     throw new Error("MEDIA_SIZE_UNSUPPORTED");
   }
-  const actualType = (upstream.headers.get("content-type") || mimeType || "").split(";")[0].trim().toLowerCase();
+  const responseType = (upstream.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  const actualType = (!responseType || responseType === "application/octet-stream") ? (mimeType || responseType || "application/octet-stream") : responseType;
   if (!(actualType.startsWith("video/") || actualType.startsWith("audio/") || actualType === "application/octet-stream")) {
     await upstream.body.cancel();
     throw new Error("MEDIA_TYPE_NOT_ALLOWED");
   }
-  const extension = actualType === "video/mp4" ? "mp4" : actualType === "audio/mp4" ? "m4a" : actualType === "video/webm" ? "webm" : "bin";
+  const extension = actualType === "video/mp4" ? "mp4" : actualType === "audio/mp4" ? "m4a" : actualType === "audio/mpeg" ? "mp3" : actualType === "video/webm" ? "webm" : "bin";
   const key = `temporary/${new Date().toISOString().slice(0,10)}/${jobId}.${extension}`;
   try {
+    let body: any = upstream.body;
+    let length = declaredLength;
+    if (!headerLength) {
+      const reader = upstream.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      while (true) {
+        const part = await reader.read();
+        if (part.done) break;
+        total += part.value.byteLength;
+        if (total > MAX_MEDIA_BYTES) {
+          await reader.cancel();
+          throw new Error("MEDIA_SIZE_UNSUPPORTED");
+        }
+        chunks.push(part.value);
+      }
+      if (total <= 0) throw new Error("MEDIA_SIZE_UNSUPPORTED");
+      const bytes = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+      body = bytes;
+      length = total;
+    }
     await client.send(new PutObjectCommand({
-      Bucket: BUCKET, Key: key, Body: upstream.body as any, ContentLength: length,
+      Bucket: BUCKET, Key: key, Body: body, ContentLength: length,
       ContentType: actualType, CacheControl: "private, max-age=0, no-store",
       Metadata: { "veloza-job-id": jobId, "expires-at": new Date(Date.now() + 30 * 60 * 1000).toISOString() }
     }));
