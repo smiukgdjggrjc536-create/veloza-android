@@ -67,6 +67,21 @@ function testEnv() {
     ADMIN_PASSWORD:"temporary-bootstrap-password",TOKEN_SECRET:"unit-test-secret-with-at-least-32-characters"} as unknown as Env;
 }
 describe("VELOZA Worker live provider and job flow",()=>{
+  it("keeps the administrator session after a page refresh using an HttpOnly cookie",async()=>{
+    const env=testEnv();
+    const login=await worker.fetch(new Request("https://veloza.test/admin/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:"temporary-bootstrap-password"})}),env);
+    expect(login.status).toBe(200);
+    const cookie=login.headers.get("set-cookie");
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("SameSite=Strict");
+    const value=cookie!.split(";")[0];
+    const session=await worker.fetch(new Request("https://veloza.test/admin/session",{headers:{cookie:value}}),env);
+    expect(session.status).toBe(200);
+    expect((await session.json() as any).authenticated).toBe(true);
+    const logout=await worker.fetch(new Request("https://veloza.test/admin/logout",{method:"POST"}),env);
+    expect(logout.headers.get("set-cookie")).toContain("Max-Age=0");
+  });
+
   it("fails closed when no TikTok provider secrets are configured",async()=>{
     const env=testEnv();
     const response=await worker.fetch(new Request("https://veloza.test/v1/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({source:"tiktok",url:"https://www.tiktok.com/@demo/video/123"})}),env);
