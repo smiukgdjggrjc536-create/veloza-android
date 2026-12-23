@@ -7,11 +7,11 @@ const hostList=(value:unknown)=>{
  if(!Array.isArray(value)||value.length<1||value.length>30)throw new Error("HOST_LIST_REQUIRED");
  const hosts=value.map(v=>String(v).trim().toLowerCase());
  for(const h of hosts){
-  if(!/^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/.test(h)||h==="localhost"||h.endsWith(".local")||h.endsWith(".internal"))throw new Error("INVALID_HOST");
+  if(!/^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/.test(h)||/^[0-9.]+$/.test(h)||h.includes(":")||h==="localhost"||h.endsWith(".local")||h.endsWith(".internal"))throw new Error("INVALID_HOST");
  }
  return [...new Set(hosts)];
 };
-const clean=(body:any)=>{
+const clean=(body:any,env:Env)=>{
  const name=String(body.name||"").trim(),source=String(body.source||"tiktok").trim().toLowerCase();
  if(name.length<2||name.length>80)throw new Error("INVALID_PROVIDER_NAME");
  const endpoint=allowedEndpoint(String(body.endpoint||""),env);
@@ -42,7 +42,7 @@ export async function providerAdminRoutes(req:Request,env:Env,url:URL):Promise<R
  }
  const match=url.pathname.match(/^\/admin\/providers\/([a-zA-Z0-9_-]+)(?:\/(test|toggle))?$/);
  if(url.pathname==="/admin/providers"&&req.method==="POST"){
-  try{const c=clean(await req.json());const id=makeId();await env.DB.prepare("INSERT INTO provider_integrations(id,name,source,endpoint,method,request_json,auth_header_name,secret_env_name,options_path,id_path,label_path,mime_type_path,size_path,download_url_path,url_hosts_json,download_hosts_json,priority,enabled,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+  try{const c=clean(await req.json(),env);const id=makeId();await env.DB.prepare("INSERT INTO provider_integrations(id,name,source,endpoint,method,request_json,auth_header_name,secret_env_name,options_path,id_path,label_path,mime_type_path,size_path,download_url_path,url_hosts_json,download_hosts_json,priority,enabled,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
    .bind(id,c.name,c.source,c.endpoint,c.method,JSON.stringify(c.request),c.authHeaderName,c.secretEnvName,c.mapping.optionsPath,c.mapping.idPath,c.mapping.labelPath,c.mapping.mimeTypePath,c.mapping.sizePath||null,c.mapping.downloadUrlPath,JSON.stringify(c.urlHosts),JSON.stringify(c.downloadHosts),c.priority,c.enabled?1:0,now(),now()).run();return json({ok:true,id},201)}catch(e){return json({error:e instanceof Error?e.message:"PROVIDER_CREATE_FAILED"},400)}
  }
  if(!match)return null;
