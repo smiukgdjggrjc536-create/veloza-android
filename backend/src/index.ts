@@ -1,5 +1,5 @@
 import type { Env, Source } from "./types";
-import { json, now, makeId, makeToken, validToken, readJson, validSourceUrl, isTestMode, allowedEndpoint, hashAdminPassword, verifyAdminPassword } from "./security";
+import { json, now, makeId, makeToken, validToken, readJson, validSourceUrl, isTestMode, hashAdminPassword, verifyAdminPassword } from "./security";
 import { resolveJob, selectOption } from "./providers";
 import { checkFilebase, deleteStoredObject, listTemporaryObjects, createAdminDownloadUrl } from "./storage";
 import { testGemini, testBrowser, adapterCatalog } from "./automation";
@@ -104,52 +104,33 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
     return json({totals,total:Object.values(totals).reduce((a,b)=>a+b,0),recent:recent.results||[]});
   }
   if(url.pathname==="/admin/config"&&req.method==="GET") {
-    const rows=await env.DB.prepare("SELECT source,display_name,endpoint,enabled,authorization_note,url_hosts FROM providers").all<any>();
-    const out:Record<string,unknown>={};
-    for(const r of rows.results||[]) out[r.source]={displayName:r.display_name,endpoint:r.endpoint||"",enabled:!!r.enabled,authorizationNote:r.authorization_note||"",urlHosts:r.url_hosts||""};
-    return json({testMode:isTestMode(env),providers:out});
+    return json({
+      mode:isTestMode(env)?"test":"live",
+      providers:{
+        tiktok:{
+          strategy:"Boxland primary, TikUltra fallback",
+          boxland:{configured:!!env.BOXLAND_API_KEY,secretName:"BOXLAND_API_KEY",endpoint:"https://boxland.app/api/v1/video/info"},
+          tikultra:{configured:!!env.TIKULTRA_API_KEY,secretName:"TIKULTRA_API_KEY",endpoint:"https://api.tikultra.com/v1/video/no-watermark"},
+          processingReady:!isTestMode(env)&&!!(env.BOXLAND_API_KEY||env.TIKULTRA_API_KEY)
+        },
+        youtube:{configured:false,processingReady:false,status:"DEFERRED"}
+      },
+      storage:{filebaseConfigured:!!(env.FILEBASE_ACCESS_KEY&&env.FILEBASE_SECRET_KEY),bucket:"veloza-media"}
+    });
   }
-  if(url.pathname==="/admin/providers"&&req.method==="POST") {
-    const body=await readJson(req,4096);
-    if(typeof body.websiteUrl!=="string"||!body.websiteUrl.trim()) return json({error:"PROVIDER_WEBSITE_URL_REQUIRED"},400);
-    let websiteUrl: string;
-    try { websiteUrl=allowedEndpoint(body.websiteUrl.trim(),env); } catch(e) { return json({error:e instanceof Error?e.message:"INVALID_PROVIDER_WEBSITE_URL"},400); }
-    const parsed=new URL(websiteUrl);
-    const host=parsed.hostname.toLowerCase().replace(/^www\\./,"");
-    const source=host.replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,40);
-    const displayName=host;
-    if(!sourceOk(source)) return json({error:"INVALID_PROVIDER_WEBSITE_HOST"},400);
-    try {
-      await env.DB.prepare("INSERT INTO providers(source,display_name,endpoint,enabled,authorization_note,updated_at,url_hosts) VALUES(?,?,?,0,?,?,?)")
-        .bind(source,displayName,websiteUrl,"Website saved; processing adapter not yet verified.",now(),"").run();
-    } catch { return json({error:"PROVIDER_ALREADY_EXISTS"},409); }
-    return json({ok:true,source,displayName,websiteUrl,enabled:false,processingReady:false},201);
-  }
-  const parts=url.pathname.split("/");
-  if(parts.length===4&&parts[1]==="admin"&&parts[2]==="providers"&&/^[a-z0-9][a-z0-9_-]{1,39}$/.test(parts[3])&&req.method==="PUT") {
-    const source=parts[3] as Source,body=await readJson(req,8192);
-    if(typeof body.enabled!=="boolean") return json({error:"INVALID_ENABLED_VALUE"},400);
-    const urlHosts=String(body.urlHosts||"").split(",").map((h:string)=>h.trim().toLowerCase()).filter(Boolean);
-    if(urlHosts.some((h:string)=>!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(h))) return json({error:"INVALID_URL_HOSTS"},400);
-    if(body.endpoint!==undefined&&typeof body.endpoint!=="string") return json({error:"INVALID_PROVIDER_ENDPOINT"},400);
-    if(body.authorizationNote!==undefined&&typeof body.authorizationNote!=="string") return json({error:"INVALID_AUTHORIZATION_NOTE"},400);
-    let endpoint:string|null=null;
-    try { endpoint=body.endpoint?.trim()?allowedEndpoint(body.endpoint.trim(),env):null; }
-    catch(e) { return json({error:e instanceof Error?e.message:"INVALID_PROVIDER_ENDPOINT"},400); }
-    const note=(body.authorizationNote||"").trim();
-    if(note.length>500) return json({error:"AUTHORIZATION_NOTE_TOO_LONG"},400);
-    if(body.enabled&&(!endpoint||!note)) return json({error:!endpoint?"ENDPOINT_REQUIRED":"AUTHORIZATION_NOTE_REQUIRED"},400);
-    await env.DB.prepare("UPDATE providers SET endpoint=?,enabled=?,authorization_note=?,updated_at=?,url_hosts=? WHERE source=?")
-      .bind(endpoint,body.enabled?1:0,note,now(),urlHosts.join(","),source).run();
-    return json({ok:true,source,enabled:body.enabled});
-  }
+  if(url.pathname==="/admin/providers"||url.pathname.startsWith("/admin/providers/")) return json({error:"LEGACY_PROVIDER_URL_CONFIGURATION_REMOVED"},410);
   return json({error:"NOT_FOUND"},404);
 }
 async function publicRoutes(req:Request,env:Env,url:URL) {
   if(url.pathname==="/health") return json({ok:true,service:"veloza-backend",mode:isTestMode(env)?"test":"live",time:now()});
   if(url.pathname==="/v1/providers"&&req.method==="GET") {
-    const rows=await env.DB.prepare("SELECT source,display_name,enabled,url_hosts FROM providers").all<any>();
-    return json({mode:isTestMode(env)?"test":"live",providers:(rows.results||[]).map(r=>({source:r.source,name:r.display_name,enabled:isTestMode(env)||!!r.enabled,urlHosts:r.url_hosts||""}))});
+    return json({mode:isTestMode(env)?"test":"live",providers:[
+      {source:"tiktok",name:"TikTok",enabled:!isTestMode(env)&&!!(env.BOXLAND_API_KEY||env.TIKULTRA_API_KEY),providers:[
+        {id:"boxland",configured:!!env.BOXLAND_API_KEY,role:"primary"},
+        {id:"tikultra",configured:!!env.TIKULTRA_API_KEY,role:"fallback"}
+      ]},
+      {source:"youtube",name:"YouTube",enabled:false,status:"DEFERRED"}
+    ]});
   }
   if(url.pathname==="/v1/jobs"&&req.method==="POST") {
     const body=await readJson(req),source=String(body.source||""),input=String(body.url||"");
