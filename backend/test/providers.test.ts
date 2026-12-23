@@ -13,7 +13,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("TikTok provider adapters", () => {
   it("uses Boxland first and maps its real format links", async () => {
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) => new Response(JSON.stringify({
       type: "video",
       formats: [
         { id: "hd", label: "HD", kind: "video", ext: "mp4", size: 1024, download_url: "https://boxland.app/api/v1/video/download?sig=abc" },
@@ -29,13 +29,13 @@ describe("TikTok provider adapters", () => {
   });
 
   it("falls back to TikUltra when Boxland fails", async () => {
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response("{}", { status: 503 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({
-        download_url: "https://v45.tiktokcdn-us.com/video/sample.mp4",
-        play_url_no_watermark: "https://v45.tiktokcdn-us.com/video/sample.mp4",
-        duration_ms: 12000
-      }), { status: 200, headers: { "content-type": "application/json" } }));
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => String(input).includes("boxland.app")
+      ? new Response("{}", { status: 503 })
+      : new Response(JSON.stringify({
+          download_url: "https://v45.tiktokcdn-us.com/video/sample.mp4",
+          play_url_no_watermark: "https://v45.tiktokcdn-us.com/video/sample.mp4",
+          duration_ms: 12000
+        }), { status: 200, headers: { "content-type": "application/json" } }));
     vi.stubGlobal("fetch", fetchMock);
     const result = await resolveJob(env(), "tiktok", "https://vm.tiktok.com/abc/", "job-2");
     expect(fetchMock).toHaveBeenCalledTimes(2);
