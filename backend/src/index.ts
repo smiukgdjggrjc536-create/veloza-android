@@ -126,11 +126,11 @@ async function publicRoutes(req:Request,env:Env,url:URL) {
   if(url.pathname==="/health") return json({ok:true,service:"veloza-backend",mode:isTestMode(env)?"test":"live",time:now()});
   if(url.pathname==="/v1/providers"&&req.method==="GET") {
     return json({mode:isTestMode(env)?"test":"live",providers:[
-      {source:"tiktok",name:"TikTok",enabled:!isTestMode(env)&&!!(env.BOXLAND_API_KEY||env.TIKULTRA_API_KEY),providers:[
+      {source:"tiktok",name:"TikTok",urlHosts:"tiktok.com,vm.tiktok.com,vt.tiktok.com",enabled:!isTestMode(env)&&!!(env.BOXLAND_API_KEY||env.TIKULTRA_API_KEY),providers:[
         {id:"boxland",configured:!!env.BOXLAND_API_KEY,role:"primary"},
         {id:"tikultra",configured:!!env.TIKULTRA_API_KEY,role:"fallback"}
       ]},
-      {source:"youtube",name:"YouTube",enabled:false,status:"DEFERRED"}
+      {source:"youtube",name:"YouTube",urlHosts:"youtube.com,youtu.be,m.youtube.com",enabled:false,status:"DEFERRED"}
     ]});
   }
   if(url.pathname==="/v1/jobs"&&req.method==="POST") {
