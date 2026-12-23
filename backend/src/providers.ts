@@ -76,17 +76,22 @@ export async function resolveJob(env:Env,source:Source,inputUrl:string,jobId:str
  if(!providers.length)throw new Error("PROVIDER_NOT_CONFIGURED");
  const failures:string[]=[];
  for(const p of providers){
-  const started=Date.now();
-  try{
-   const allowedUrlHosts=safeHosts(p.url_hosts_json);
-   let parsed:URL;try{parsed=new URL(inputUrl)}catch{throw new Error("INVALID_SOURCE_URL")}
-   if(!allowedUrlHosts.some(root=>parsed.hostname.toLowerCase()===root||parsed.hostname.toLowerCase().endsWith("."+root)))throw new Error("SOURCE_HOST_NOT_SUPPORTED");
-   const resolved=await requestProvider(env,p,inputUrl);
-   await recordAttempt(env,jobId,p.id,started,"success");
-   return {status:"ready",providerJobId:JSON.stringify(resolved.state),options:resolved.options,testMode:false};
-  }catch(error){
-   const code=error instanceof Error?error.message:"PROVIDER_FAILED";
-   await recordAttempt(env,jobId,p.id,started,"failure",code);failures.push(code);
+  for(let attempt=0;attempt<2;attempt++){
+   const started=Date.now();
+   try{
+    const allowedUrlHosts=safeHosts(p.url_hosts_json);
+    let parsed:URL;try{parsed=new URL(inputUrl)}catch{throw new Error("INVALID_SOURCE_URL")}
+    if(!allowedUrlHosts.some(root=>parsed.hostname.toLowerCase()===root||parsed.hostname.toLowerCase().endsWith("."+root)))throw new Error("SOURCE_HOST_NOT_SUPPORTED");
+    const resolved=await requestProvider(env,p,inputUrl);
+    await recordAttempt(env,jobId,p.id,started,"success");
+    return {status:"ready",providerJobId:JSON.stringify(resolved.state),options:resolved.options,testMode:false};
+   }catch(error){
+    const code=error instanceof Error?error.message:"PROVIDER_FAILED";
+    await recordAttempt(env,jobId,p.id,started,"failure",code);
+    const retryable=code==="PROVIDER_RATE_LIMITED"||code==="PROVIDER_TIMEOUT"||/^PROVIDER_HTTP_5\\d\\d$/.test(code);
+    if(attempt===0&&retryable)continue;
+    failures.push(code);break;
+   }
   }
  }
  throw new Error(failures[failures.length-1]||"ALL_PROVIDERS_FAILED");
