@@ -12,7 +12,7 @@ data class BackendOption(val id: String, val label: String, val mimeType: String
 data class BackendJob(val jobId: String, val status: String, val options: List<BackendOption>, val errorCode: String?)
 
 object BackendApi {
-    private const val BASE_URL = "https://veloza-backend.manikmia13151555.workers.dev"
+    const val BASE_URL = "https://veloza-backend.manikmia13151555.workers.dev"
 
     suspend fun findProviderSource(videoUrl: String): String? = withContext(Dispatchers.IO) {
         val host = runCatching { URI(videoUrl).host?.lowercase() }.getOrNull()
