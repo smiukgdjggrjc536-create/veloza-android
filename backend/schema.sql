@@ -80,6 +80,16 @@ CREATE TABLE IF NOT EXISTS download_records (
   created_at TEXT NOT NULL,
   status TEXT NOT NULL CHECK(status IN ('ready','expired','deleted','failed'))
 );
+CREATE TABLE IF NOT EXISTS automation_runs (
+  id TEXT PRIMARY KEY,
+  task_name TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('success','partial','failed')),
+  started_at TEXT NOT NULL,
+  finished_at TEXT NOT NULL,
+  details_json TEXT NOT NULL DEFAULT '{}',
+  error_code TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_automation_runs_started ON automation_runs(started_at);
 CREATE INDEX IF NOT EXISTS idx_jobs_created_at ON jobs(created_at);
 CREATE INDEX IF NOT EXISTS idx_jobs_status_expiry ON jobs(status,expires_at);
 CREATE INDEX IF NOT EXISTS idx_provider_integrations_source_priority ON provider_integrations(source,enabled,priority);
