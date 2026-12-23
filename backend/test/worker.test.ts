@@ -188,7 +188,7 @@ describe("VELOZA Worker live provider and job flow",()=>{
     const after=await worker.fetch(new Request("https://veloza.test/admin/providers",{headers}),env);
     expect((await after.json() as any).providers).toHaveLength(0);
   });
-  it("allows keyless public v1 provider discovery",async()=>{
+  it("allows keyless public v1 provider discovery without legacy app key",async()=>{
     const env=testEnv();(env as any).VELOZA_APP_API_KEY="legacy-key-must-not-be-required";
     const withoutKey=await worker.fetch(new Request("https://veloza.test/v1/providers"),env);
     expect(withoutKey.status).toBe(200);
