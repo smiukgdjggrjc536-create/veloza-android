@@ -105,15 +105,16 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
   }
   if(url.pathname==="/admin/config"&&req.method==="GET") {
     return json({
-      mode:isTestMode(env)?"test":"live",
+      testMode:isTestMode(env),
       providers:{
         tiktok:{
-          strategy:"Boxland primary, TikUltra fallback",
+          displayName:"TikTok",
+          enabled:!isTestMode(env)&&!!(env.BOXLAND_API_KEY||env.TIKULTRA_API_KEY),
+          strategy:"Boxland primary → TikUltra fallback",
           boxland:{configured:!!env.BOXLAND_API_KEY,secretName:"BOXLAND_API_KEY",endpoint:"https://boxland.app/api/v1/video/info"},
-          tikultra:{configured:!!env.TIKULTRA_API_KEY,secretName:"TIKULTRA_API_KEY",endpoint:"https://api.tikultra.com/v1/video/no-watermark"},
-          processingReady:!isTestMode(env)&&!!(env.BOXLAND_API_KEY||env.TIKULTRA_API_KEY)
+          tikultra:{configured:!!env.TIKULTRA_API_KEY,secretName:"TIKULTRA_API_KEY",endpoint:"https://api.tikultra.com/v1/video/no-watermark"}
         },
-        youtube:{configured:false,processingReady:false,status:"DEFERRED"}
+        youtube:{displayName:"YouTube",enabled:false,status:"DEFERRED"}
       },
       storage:{filebaseConfigured:!!(env.FILEBASE_ACCESS_KEY&&env.FILEBASE_SECRET_KEY),bucket:"veloza-media"}
     });
