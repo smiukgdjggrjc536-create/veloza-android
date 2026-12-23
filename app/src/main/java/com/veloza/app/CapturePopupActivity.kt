@@ -108,6 +108,46 @@ private fun CapturePopup(
         else -> null
     }
 
+    suspend fun loadBackendOptions(rawUrl: String) {
+        val cleanUrl = rawUrl.trim()
+        val sourceName = SourceResolver().resolve(cleanUrl).providerName
+        val source = when (sourceName) {
+            "TikTok" -> "tiktok"
+            "YouTube" -> "youtube"
+            else -> null
+        }
+        if (source == null) {
+            feedback = "This source is not supported by the connected download service."
+            return
+        }
+        loading = true
+        feedback = "Checking available formats..."
+        backendJob = null
+        try {
+            val job = BackendApi.createJob(source, cleanUrl)
+            backendJob = job
+            feedback = when (job.status) {
+                "awaiting_selection" -> if (job.options.isEmpty()) "No downloadable formats were returned." else "Choose an available format below."
+                "unsupported" -> if (source == "youtube") "YouTube downloads are not enabled in this build." else (job.errorCode ?: "This video is not supported.")
+                "failed" -> job.errorCode ?: "The provider could not process this video."
+                else -> "Request status: ${job.status}"
+            }
+        } catch (error: Exception) {
+            feedback = error.message ?: "Could not connect to the download service."
+        } finally {
+            loading = false
+        }
+    }
+
+    LaunchedEffect(initialUrl) {
+        if (initialUrl.isNotBlank()) {
+            val initialResolution = SourceResolver().resolve(initialUrl.trim())
+            if (initialResolution.providerName == "TikTok" || initialResolution.providerName == "YouTube") {
+                loadBackendOptions(initialUrl)
+            }
+        }
+    }
+
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.48f)).clickable(onClick = onClose),
         contentAlignment = Alignment.BottomCenter
@@ -171,26 +211,7 @@ private fun CapturePopup(
                         } else if (resolution?.action == SourceAction.DIRECT_DOWNLOAD) {
                             feedback = onDownload(url)
                         } else if (resolution != null && resolution.action != SourceAction.INVALID_URL) {
-                            scope.launch {
-                                loading = true
-                                feedback = "Backend-এ provider খোঁজা হচ্ছে..."
-                                backendJob = null
-                                try {
-                                    val providerSource = knownBackendSource ?: BackendApi.findProviderSource(url.trim())
-                                    if (providerSource == null) { feedback = resolution.message; return@launch }
-                                    val job = BackendApi.createJob(providerSource, url.trim())
-                                    backendJob = job
-                                    feedback = when (job.status) {
-                                        "awaiting_selection" -> if (job.options.isEmpty()) "কোনো format পাওয়া যায়নি।" else "যে format চান সেটি নির্বাচন করুন।"
-                                        "unsupported" -> job.errorCode ?: "এই লিংক সমর্থিত নয়।"
-                                        else -> "Job status: ${job.status}"
-                                    }
-                                } catch (error: Exception) {
-                                    feedback = error.message ?: "Backend-এর সঙ্গে সংযোগ করা যায়নি।"
-                                } finally {
-                                    loading = false
-                                }
-                            }
+                            scope.launch { loadBackendOptions(url) }
                         } else {
                             feedback = resolution?.message ?: "লিংক যাচাই করুন।"
                         }
