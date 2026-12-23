@@ -30,12 +30,6 @@ data class DownloadEngineConnectionConfig(
     val configured: Boolean = serverBaseUrl.startsWith("https://")
 )
 
-enum class DownloadSpeedUnit { KB_PER_SECOND, MB_PER_SECOND }
-
-data class DownloadSpeedConfiguration(
-    val displayUnit: DownloadSpeedUnit = DownloadSpeedUnit.KB_PER_SECOND,
-    val showWhenMeasured: Boolean = true
-)
 
 private object ProviderConfigStore {
     private const val PREFS = "veloza_provider_config"
