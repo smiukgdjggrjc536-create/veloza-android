@@ -1,11 +1,7 @@
 CREATE TABLE IF NOT EXISTS providers (
   source TEXT PRIMARY KEY,
   display_name TEXT NOT NULL,
-  endpoint TEXT,
-  enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
-  authorization_note TEXT,
-  updated_at TEXT NOT NULL,
-  url_hosts TEXT NOT NULL DEFAULT ''
+  updated_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS jobs (
   id TEXT PRIMARY KEY,
@@ -32,8 +28,8 @@ CREATE TABLE IF NOT EXISTS admin_credentials (
 CREATE INDEX IF NOT EXISTS idx_jobs_created_at ON jobs(created_at);
 CREATE INDEX IF NOT EXISTS idx_jobs_status_expiry ON jobs(status,expires_at);
 INSERT OR IGNORE INTO providers(source,display_name,endpoint,enabled,authorization_note,updated_at)
-VALUES ('tiktok','TikTok',NULL,0,'Real provider activation is configured at launch.',datetime('now')),
-       ('youtube','YouTube',NULL,0,'Real provider activation is configured at launch.',datetime('now'));
+VALUES ('tiktok','TikTok',datetime('now')),
+       ('youtube','YouTube',datetime('now'));
 
 CREATE TABLE IF NOT EXISTS admin_login_attempts (
   ip_hash TEXT PRIMARY KEY,
