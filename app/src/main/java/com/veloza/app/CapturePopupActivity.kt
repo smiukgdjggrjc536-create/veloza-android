@@ -75,9 +75,21 @@ class CapturePopupActivity : ComponentActivity() {
         sharedText = sharedTextFrom(intent)
     }
 
-    private fun sharedTextFrom(intent: Intent?): String =
-        intent?.takeIf { it.action == Intent.ACTION_SEND }
-            ?.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+    private fun sharedTextFrom(intent: Intent?): String {
+        if (intent == null || intent.action != Intent.ACTION_SEND) return ""
+        val candidates = listOfNotNull(
+            intent.getStringExtra(Intent.EXTRA_TEXT),
+            intent.getStringExtra(Intent.EXTRA_SUBJECT),
+            intent.dataString,
+            intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()
+        )
+        return candidates.firstNotNullOfOrNull { text ->
+            Regex("https?://[^\\s]+", RegexOption.IGNORE_CASE)
+                .find(text)
+                ?.value
+                ?.trimEnd('.', ',', ';', ')', ']', '}')
+        }.orEmpty()
+    }
 
     private fun readCopiedUrl(): String {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
