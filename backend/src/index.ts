@@ -4,6 +4,7 @@ import { resolveJob, selectOption } from "./providers";
 import { checkFilebase, deleteStoredObject, listTemporaryObjects, createAdminDownloadUrl } from "./storage";
 import { testGemini, testBrowser } from "./automation";
 import { providerAdminRoutes } from "./provider-admin";
+import { providerAdminRoutes } from "./provider-admin";
 const sourceOk=(s:string):s is Source=>/^[a-z0-9][a-z0-9_-]{1,39}$/.test(s);
 async function recordAdminLoginFailure(env:Env,ipHash:string){
   const timestamp=Date.now();
@@ -55,10 +56,16 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
   }
   if(url.pathname==="/admin/logout"&&req.method==="POST") { const response=json({ok:true}); response.headers.append("set-cookie","veloza_admin_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict"); return response; }
   if(!await validToken(env,req)) return json({error:"UNAUTHORIZED"},401);
+  if(url.pathname==="/admin/provider-manager"&&req.method==="GET"){
+    const assetUrl=new URL("/provider-manager.html",req.url);
+    return env.ASSETS.fetch(new Request(assetUrl,req));
+  }
+  const providerAdminResponse=await providerAdminRoutes(req,env,url);
+  if(providerAdminResponse)return providerAdminResponse;
   const providerAdminResponse=await providerAdminRoutes(req,env,url);
   if(providerAdminResponse)return providerAdminResponse;
   if(url.pathname==="/admin/session"&&req.method==="GET") return json({ok:true,authenticated:true});
-  if(url.pathname==="/admin/automation"&&req.method==="GET") return json({gemini:{configured:!!env.GEMINI_API_KEY,model:env.GEMINI_MODEL||"gemini-3.5-flash-lite"},browser:{configured:!!env.BROWSER,engine:"Cloudflare Browser Run / Playwright"},adapters:adapterCatalog});
+  if(url.pathname==="/admin/automation"&&req.method==="GET") return json({gemini:{configured:!!env.GEMINI_API_KEY,model:env.GEMINI_MODEL||"gemini-3.5-flash-lite"},browser:{configured:!!env.BROWSER,engine:"Cloudflare Browser Run / Playwright"},adapters:[]});
   if(url.pathname==="/admin/automation/gemini-test"&&req.method==="POST") {
     try { return json(await testGemini(env)); } catch(e) { return json({ok:false,error:e instanceof Error?e.message:"GEMINI_TEST_FAILED"},502); }
   }
@@ -242,7 +249,7 @@ export default { async scheduled(_event:ScheduledEvent,env:Env,ctx:ExecutionCont
   const url=new URL(req.url);
   try {
     if(req.method==="OPTIONS") return new Response(null,{status:204,headers:{"access-control-allow-origin":"*","access-control-allow-methods":"GET,POST,PUT,OPTIONS","access-control-allow-headers":"content-type,authorization"}});
-    const isAdminApi=url.pathname==="/admin/login"||url.pathname==="/admin/password"||url.pathname==="/admin/config"||url.pathname==="/admin/session"||url.pathname==="/admin/logout"||url.pathname==="/admin/overview"||url.pathname==="/admin/providers"||url.pathname.startsWith("/admin/storage")||url.pathname.startsWith("/admin/providers/")||url.pathname.startsWith("/admin/automation");
+    const isAdminApi=url.pathname==="/admin/provider-manager"||url.pathname==="/admin/login"||url.pathname==="/admin/password"||url.pathname==="/admin/config"||url.pathname==="/admin/session"||url.pathname==="/admin/logout"||url.pathname==="/admin/overview"||url.pathname==="/admin/providers"||url.pathname.startsWith("/admin/storage")||url.pathname.startsWith("/admin/providers/")||url.pathname.startsWith("/admin/automation");
     let res:Response;
     if(isAdminApi) res=await adminRoutes(req,env,url);
     else if((url.pathname==="/"||url.pathname==="/admin"||url.pathname==="/admin/")&&req.method==="GET") {
