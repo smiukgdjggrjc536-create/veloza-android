@@ -248,7 +248,7 @@ export default { async scheduled(_event:ScheduledEvent,env:Env,ctx:ExecutionCont
 }, async fetch(req:Request,env:Env):Promise<Response> {
   const url=new URL(req.url);
   try {
-    if(req.method==="OPTIONS") return new Response(null,{status:204,headers:{"access-control-allow-origin":"*","access-control-allow-methods":"GET,POST,PUT,OPTIONS","access-control-allow-headers":"content-type,authorization"}});
+    if(req.method==="OPTIONS") return new Response(null,{status:204,headers:{"access-control-allow-origin":"*","access-control-allow-methods":"GET,POST,PUT,DELETE,OPTIONS","access-control-allow-headers":"content-type,authorization,x-veloza-api-key"}});
     const isAdminApi=url.pathname==="/admin/provider-manager"||url.pathname==="/admin/login"||url.pathname==="/admin/password"||url.pathname==="/admin/config"||url.pathname==="/admin/session"||url.pathname==="/admin/logout"||url.pathname==="/admin/overview"||url.pathname==="/admin/providers"||url.pathname.startsWith("/admin/storage")||url.pathname.startsWith("/admin/providers/")||url.pathname.startsWith("/admin/automation");
     let res:Response;
     if(isAdminApi) res=await adminRoutes(req,env,url);
@@ -259,7 +259,7 @@ export default { async scheduled(_event:ScheduledEvent,env:Env,ctx:ExecutionCont
     const headers=new Headers(res.headers);
     headers.set("access-control-allow-origin","*");headers.set("access-control-allow-methods","GET,POST,PUT,DELETE,OPTIONS");headers.set("access-control-allow-headers","content-type,authorization,x-veloza-api-key");
     headers.set("x-content-type-options","nosniff");headers.set("referrer-policy","no-referrer");headers.set("x-frame-options","DENY");
-    if(url.pathname==="/"||url.pathname==="/admin"||url.pathname==="/admin/"){
+    if(url.pathname==="/"||url.pathname==="/admin"||url.pathname==="/admin/"||url.pathname==="/admin/provider-manager"){
       headers.set("cache-control","no-store");
       headers.set("content-security-policy","default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
     }
