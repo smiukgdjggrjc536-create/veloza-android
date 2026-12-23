@@ -14,6 +14,7 @@ data class BackendJob(val jobId: String, val status: String, val options: List<B
 object BackendApi {
     const val DEFAULT_BASE_URL = "https://veloza-backend.manikmia13151555.workers.dev"
     @Volatile private var configuredBaseUrl: String = DEFAULT_BASE_URL
+    @Volatile private var configuredApiKey: String = ""
 
     fun initialize(context: android.content.Context) {
         configuredBaseUrl = context.applicationContext
@@ -22,6 +23,9 @@ object BackendApi {
             ?.trim()?.trimEnd('/')
             ?.takeIf { runCatching { URI(it).scheme == "https" && !URI(it).host.isNullOrBlank() }.getOrDefault(false) }
             ?: DEFAULT_BASE_URL
+        configuredApiKey = context.applicationContext
+            .getSharedPreferences("veloza_engine_connection", android.content.Context.MODE_PRIVATE)
+            .getString("api_key", "")?.trim().orEmpty()
     }
 
     fun setBaseUrl(context: android.content.Context, rawUrl: String) {
@@ -34,6 +38,16 @@ object BackendApi {
             .edit().putString("server_base_url", normalized).apply()
         configuredBaseUrl = normalized
     }
+
+    fun setApiKey(context: android.content.Context, rawKey: String) {
+        val key = rawKey.trim()
+        require(key.isEmpty() || key.length in 16..256) { "Enter a valid API key or leave it blank." }
+        context.applicationContext.getSharedPreferences("veloza_engine_connection", android.content.Context.MODE_PRIVATE)
+            .edit().putString("api_key", key).apply()
+        configuredApiKey = key
+    }
+
+    fun apiKey(): String = configuredApiKey
 
     fun baseUrl(): String = configuredBaseUrl
 
@@ -54,6 +68,10 @@ object BackendApi {
             }
         }
         null
+    }
+
+    suspend fun checkConnection(): JSONObject = withContext(Dispatchers.IO) {
+        request("/v1/providers", "GET", null)
     }
 
     suspend fun createJob(source: String, videoUrl: String): BackendJob = withContext(Dispatchers.IO) {
@@ -81,6 +99,7 @@ object BackendApi {
             readTimeout = 15000
             instanceFollowRedirects = false
             setRequestProperty("Accept", "application/json")
+            if (configuredApiKey.isNotBlank()) setRequestProperty("X-VELOZA-API-KEY", configuredApiKey)
             if (body != null) {
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
