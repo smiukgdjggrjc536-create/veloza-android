@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS admin_credentials (
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_created_at ON jobs(created_at);
 CREATE INDEX IF NOT EXISTS idx_jobs_status_expiry ON jobs(status,expires_at);
-INSERT OR IGNORE INTO providers(source,display_name,endpoint,enabled,authorization_note,updated_at)
+INSERT OR IGNORE INTO providers(source,display_name,updated_at)
 VALUES ('tiktok','TikTok',datetime('now')),
        ('youtube','YouTube',datetime('now'));
 
