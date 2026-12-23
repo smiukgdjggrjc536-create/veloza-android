@@ -31,9 +31,7 @@ object BackendApi {
             ?.trim()?.trimEnd('/')
             ?.takeIf { runCatching { URI(it).scheme == "https" && !URI(it).host.isNullOrBlank() }.getOrDefault(false) }
             ?: DEFAULT_BASE_URL
-        configuredApiKey = context.applicationContext
-            .getSharedPreferences("veloza_engine_connection", android.content.Context.MODE_PRIVATE)
-            .let { loadApiKey(context.applicationContext) }
+        configuredApiKey = loadApiKey(context.applicationContext)
     }
 
     fun setBaseUrl(context: android.content.Context, rawUrl: String) {
@@ -87,16 +85,18 @@ object BackendApi {
             .apply()
     }
 
-    private fun loadApiKey(context: android.content.Context): String = runCatching {
-        val prefs = context.getSharedPreferences("veloza_engine_connection", android.content.Context.MODE_PRIVATE)
-        val encrypted = prefs.getString("api_key_cipher", null) ?: return ""
-        val iv = prefs.getString("api_key_iv", null) ?: return ""
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        val secret = store.getKey(API_KEY_ALIAS, null) as? SecretKey ?: return ""
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, secret, GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
-        String(cipher.doFinal(Base64.decode(encrypted, Base64.NO_WRAP)), Charsets.UTF_8)
-    }.getOrDefault("")
+    private fun loadApiKey(context: android.content.Context): String {
+        return runCatching {
+            val prefs = context.getSharedPreferences("veloza_engine_connection", android.content.Context.MODE_PRIVATE)
+            val encrypted = prefs.getString("api_key_cipher", null) ?: return@runCatching ""
+            val iv = prefs.getString("api_key_iv", null) ?: return@runCatching ""
+            val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            val secret = store.getKey(API_KEY_ALIAS, null) as? SecretKey ?: return@runCatching ""
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, secret, GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
+            String(cipher.doFinal(Base64.decode(encrypted, Base64.NO_WRAP)), Charsets.UTF_8)
+        }.getOrDefault("")
+    }
 
     fun apiKey(): String = configuredApiKey
 
