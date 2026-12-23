@@ -58,6 +58,8 @@ fun DownloadEngineConfigScreen() {
     var providerUrls by remember { mutableStateOf(ProviderConfigStore.load(context)) }
     var providerInput by remember { mutableStateOf("") }
     var providerFeedback by remember { mutableStateOf("") }
+    var serverInput by remember { mutableStateOf(BackendApi.baseUrl()) }
+    var serverFeedback by remember { mutableStateOf("") }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -68,11 +70,23 @@ fun DownloadEngineConfigScreen() {
         Text("API Configuration Center · integration readiness", color = EngineMuted, style = MaterialTheme.typography.bodySmall)
 
         ConfigCard("01 · App ↔ Download Engine", "Server configuration is kept separate from download UI. No API key is stored in the APK or requested here.") {
-            Text("Backend server", color = EngineMuted, style = MaterialTheme.typography.labelSmall)
-            Text(BackendApi.BASE_URL, fontWeight = FontWeight.SemiBold)
+            OutlinedTextField(
+                value = serverInput,
+                onValueChange = { serverInput = it; serverFeedback = "" },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Download Engine Server URL") },
+                placeholder = { Text("https://your-worker.example.workers.dev") }
+            )
+            Button(onClick = {
+                runCatching { BackendApi.setBaseUrl(context, serverInput) }
+                    .onSuccess { serverFeedback = "Server URL নিরাপদভাবে এই ডিভাইসে সংরক্ষিত হয়েছে। Live connection এখনো পরীক্ষা করা হয়নি।" }
+                    .onFailure { serverFeedback = it.message ?: "Server URL সংরক্ষণ করা যায়নি।" }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Save Server Configuration") }
+            if (serverFeedback.isNotBlank()) Text(serverFeedback, color = EngineMuted, style = MaterialTheme.typography.bodySmall)
             StatusLine("Connection status", "Not verified")
-            StatusLine("Credentials", "Not configured in the app")
-            Text("Production credentials must remain in server-side secrets. Current app testing does not depend on a successful backend connection.", color = EngineMuted, style = MaterialTheme.typography.bodySmall)
+            StatusLine("Credentials", "Server-side only")
+            Text("API keys are never entered into this app. Production secrets belong in Cloudflare Worker Secrets. Local app testing remains independent of backend availability.", color = EngineMuted, style = MaterialTheme.typography.bodySmall)
         }
 
         ConfigCard("02 · TikTok Provider Configuration", "Add multiple provider website URLs. VELOZA derives the host and displays a validation summary; saving a URL does not prove that the site exposes a usable or permitted API.") {
