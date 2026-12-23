@@ -79,6 +79,7 @@ private fun ShareDownloadPanel(
     val isDirect = remember(sharedText) { DownloadEngine.isDirectMediaUrl(sharedText) }
     var feedback by remember { mutableStateOf("") }
 
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
     Column(
         Modifier.fillMaxWidth().background(PopupBg, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
             .navigationBarsPadding().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 26.dp),
@@ -121,5 +122,6 @@ private fun ShareDownloadPanel(
             Text("Download")
         }
         if (feedback.isNotBlank()) Text(feedback, color = PopupMuted, style = MaterialTheme.typography.bodySmall)
+    }
     }
 }
