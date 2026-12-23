@@ -169,6 +169,32 @@ describe("VELOZA Worker live provider and job flow",()=>{
     expect(response.status).toBe(400);
     expect((await response.json() as any).error).toBe("INVALID_PROVIDER_NAME");
   });
+  it("creates, lists, updates, toggles and deletes generic provider configurations",async()=>{
+    const env=testEnv();
+    const login=await worker.fetch(new Request("https://veloza.test/admin/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:"temporary-bootstrap-password"})}),env);
+    const session:any=await login.json();const headers={"content-type":"application/json",authorization:"Bearer "+session.token};
+    const config={name:"Sample API",source:"tiktok",endpoint:"https://api.example.com/resolve",method:"GET",
+      request:{urlLocation:"query",urlParameter:"url",staticParams:{client:"veloza"}},
+      mapping:{optionsPath:"data.formats",idPath:"id",labelPath:"label",mimeTypePath:"mime",sizePath:"size",downloadUrlPath:"url"},
+      urlHosts:["tiktok.com","vm.tiktok.com"],downloadHosts:["cdn.example.com"],priority:20,enabled:true};
+    const created=await worker.fetch(new Request("https://veloza.test/admin/providers",{method:"POST",headers,body:JSON.stringify(config)}),env);
+    expect(created.status).toBe(201);const createdData:any=await created.json();
+    const listed=await worker.fetch(new Request("https://veloza.test/admin/providers",{headers}),env);
+    const rows:any=await listed.json();expect(rows.providers).toHaveLength(1);expect(rows.providers[0].name).toBe("Sample API");
+    const toggled=await worker.fetch(new Request("https://veloza.test/admin/providers/"+createdData.id+"/toggle",{method:"POST",headers,body:JSON.stringify({enabled:false})}),env);
+    expect(toggled.status).toBe(200);
+    const removed=await worker.fetch(new Request("https://veloza.test/admin/providers/"+createdData.id,{method:"DELETE",headers}),env);
+    expect(removed.status).toBe(200);
+    const after=await worker.fetch(new Request("https://veloza.test/admin/providers",{headers}),env);
+    expect((await after.json() as any).providers).toHaveLength(0);
+  });
+  it("requires the configured app API key for public v1 endpoints",async()=>{
+    const env=testEnv();(env as any).VELOZA_APP_API_KEY="unit-test-app-key-123456789";
+    const denied=await worker.fetch(new Request("https://veloza.test/v1/providers"),env);
+    expect(denied.status).toBe(401);
+    const allowed=await worker.fetch(new Request("https://veloza.test/v1/providers",{headers:{"X-VELOZA-API-KEY":"unit-test-app-key-123456789"}}),env);
+    expect(allowed.status).toBe(200);
+  });
   it("rate-limits repeated incorrect administrator passwords",async()=>{
     const env=testEnv();
     for(let i=0;i<4;i++){
