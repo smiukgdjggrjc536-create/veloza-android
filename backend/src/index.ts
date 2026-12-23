@@ -154,6 +154,8 @@ async function publicRoutes(req:Request,env:Env,url:URL) {
       const errorCode=e instanceof Error?e.message:"PROVIDER_ERROR";
       await env.DB.prepare("INSERT INTO jobs(id,source,input_url,status,created_at,updated_at,expires_at,error_code) VALUES(?,?,?,?,?,?,?,?)")
         .bind(jobId,source,input,"failed",created,now(),expires,errorCode).run();
+      await env.DB.prepare("INSERT INTO job_errors(id,job_id,source,error_code,created_at) VALUES(?,?,?,?,?)")
+        .bind(makeId(),jobId,source,errorCode,now()).run();
       return json({jobId,status:"failed",errorCode,error:errorCode},502);
     }
   }
@@ -181,8 +183,15 @@ async function publicRoutes(req:Request,env:Env,url:URL) {
       await env.DB.prepare("UPDATE jobs SET status='ready',selected_option_id=?,result_url=?,updated_at=? WHERE id=?")
         .bind(body.optionId,result.downloadUrl,now(),row.id).run();
       if(result.objectKey) await env.DB.prepare("UPDATE jobs SET result_object_key=? WHERE id=?").bind(result.objectKey,row.id).run();
-      return json({jobId:row.id,status:"ready",downloadUrl:result.downloadUrl,expiresAt:result.expiresAt,testMode:result.testMode,stored:!!result.objectKey});
-    } catch(e) { return json({error:e instanceof Error?e.message:"SELECTION_FAILED"},502); }
+      await env.DB.prepare("INSERT INTO download_records(id,job_id,provider,option_id,object_key,expires_at,created_at,status) VALUES(?,?,?,?,?,?,?,'ready')")
+        .bind(makeId(),row.id,result.provider,body.optionId,result.objectKey||null,result.expiresAt,now()).run();
+      return json({jobId:row.id,status:"ready",downloadUrl:result.downloadUrl,expiresAt:result.expiresAt,testMode:result.testMode,stored:!!result.objectKey,provider:result.provider});
+    } catch(e) {
+      const errorCode=e instanceof Error?e.message:"SELECTION_FAILED";
+      await env.DB.prepare("UPDATE jobs SET status='failed',error_code=?,updated_at=? WHERE id=?").bind(errorCode,now(),row.id).run();
+      await env.DB.prepare("INSERT INTO job_errors(id,job_id,source,error_code,created_at) VALUES(?,?,?,?,?)").bind(makeId(),row.id,row.source,errorCode,now()).run();
+      return json({error:errorCode,errorCode,status:"failed"},502);
+    }
   }
   if(parts.length===4&&parts[1]==="v1"&&parts[2]==="jobs"&&req.method==="GET") {
     const row=await env.DB.prepare("SELECT id,source,status,options_json,error_code,expires_at,selected_option_id FROM jobs WHERE id=?").bind(parts[3]).first<any>();
@@ -200,9 +209,16 @@ export default { async scheduled(_event:ScheduledEvent,env:Env,ctx:ExecutionCont
   ctx.waitUntil((async()=>{
     const expired=await env.DB.prepare("SELECT id,result_object_key FROM jobs WHERE expires_at<=? AND result_object_key IS NOT NULL LIMIT 100").bind(now()).all<any>();
     for(const row of expired.results||[]) {
-      try { await deleteStoredObject(env,row.result_object_key); await env.DB.prepare("UPDATE jobs SET result_object_key=NULL,result_url=NULL WHERE id=?").bind(row.id).run(); }
-      catch { /* keep the key so the next scheduled run retries cleanup */ }
+      try {
+        await deleteStoredObject(env,row.result_object_key);
+        await env.DB.prepare("UPDATE jobs SET result_object_key=NULL,result_url=NULL WHERE id=?").bind(row.id).run();
+        await env.DB.prepare("UPDATE download_records SET status='deleted' WHERE job_id=? AND object_key=?").bind(row.id,row.result_object_key).run();
+      } catch { /* keep the key so the next scheduled run retries cleanup */ }
     }
+    await env.DB.prepare("UPDATE download_records SET status='expired' WHERE status='ready' AND expires_at<=?").bind(now()).run();
+    const retention=new Date(Date.now()-30*24*60*60*1000).toISOString();
+    await env.DB.prepare("DELETE FROM provider_attempts WHERE finished_at<?").bind(retention).run();
+    await env.DB.prepare("DELETE FROM job_errors WHERE created_at<?").bind(retention).run();
   })());
 }, async fetch(req:Request,env:Env):Promise<Response> {
   const url=new URL(req.url);
