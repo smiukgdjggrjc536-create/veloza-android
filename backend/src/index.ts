@@ -130,7 +130,12 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
     return json({
       testMode:isTestMode(env),
       providers:{
-        tiktok:{displayName:"TikTok",enabled:!isTestMode(env)&&integrations.some(p=>p.source==="tiktok"&&p.enabled===1),count:integrations.filter(p=>p.source==="tiktok").length},
+        tiktok:{
+          displayName:"TikTok",
+          enabled:!isTestMode(env)&&(!!env.BOXLAND_API_KEY||!!env.TIKULTRA_API_KEY||integrations.some(p=>p.source==="tiktok"&&p.enabled===1)),
+          builtIn:{boxland:!!env.BOXLAND_API_KEY,tikultra:!!env.TIKULTRA_API_KEY},
+          count:integrations.filter(p=>p.source==="tiktok").length
+        },
         youtube:{displayName:"YouTube",enabled:false,status:"DEFERRED"}
       },
       integrations:integrations.map(p=>({id:p.id,name:p.name,source:p.source,priority:p.priority,enabled:!!p.enabled,secretConfigured:!!(p.secret_env_name&&env[p.secret_env_name])})),
@@ -158,6 +163,8 @@ async function publicRoutes(req:Request,env:Env,url:URL) {
       if(!grouped.has(row.source))grouped.set(row.source,new Set());
       for(const host of hosts)grouped.get(row.source)!.add(String(host).toLowerCase());
     }
+    const builtInTikTokConfigured=!!env.BOXLAND_API_KEY||!!env.TIKULTRA_API_KEY;
+    if(builtInTikTokConfigured&&!grouped.has("tiktok"))grouped.set("tiktok",new Set(["tiktok.com","vm.tiktok.com","vt.tiktok.com","m.tiktok.com"]));
     const providers=[...grouped.entries()].map(([source,hosts])=>({source,name:source==="tiktok"?"TikTok":source,urlHosts:[...hosts].join(","),enabled:!isTestMode(env)}));
     providers.push({source:"youtube",name:"YouTube",urlHosts:"youtube.com,youtu.be,m.youtube.com",enabled:false});
     return json({mode:isTestMode(env)?"test":"live",providers});
