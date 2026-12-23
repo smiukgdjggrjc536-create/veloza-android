@@ -55,13 +55,14 @@ export function allowedEndpoint(raw:string,env:Env){
  return u.toString().endsWith("/")?u.toString().slice(0,-1):u.toString();
 }
 export function validDeliveryUrl(raw:string,env:Env){
- let u:URL;try{u=new URL(raw);}catch{return false;}
+ let u:URL;try{u=new URL(raw)}catch{return false}
  if(u.protocol!=="https:"||u.username||u.password||u.href.length>4096)return false;
  const host=u.hostname.toLowerCase();
+ if(/^[0-9.]+$/.test(host)||host.includes(":")||host==="localhost"||host.endsWith(".localhost")||host.endsWith(".local")||host.endsWith(".internal"))return false;
  const configured=(env.DELIVERY_HOST_ALLOWLIST||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
- const trustedRoots=["boxland.app","tiktokcdn.com","tiktokcdn-us.com","tiktokcdn-eu.com","tiktokcdn-in.com","byteoversea.com","ibytedtos.com","ipstatp.com"];
- return configured.includes(host)||trustedRoots.some(root=>host===root||host.endsWith("."+root));
+ return configured.some(root=>host===root||host.endsWith("."+root));
 }
+
 export async function readJson(req:Request,maxBytes=16384):Promise<any>{
  const length=Number(req.headers.get("content-length")||0);if(length>maxBytes)throw new Error("BODY_TOO_LARGE");
  const raw=await req.text();if(new TextEncoder().encode(raw).length>maxBytes)throw new Error("BODY_TOO_LARGE");
