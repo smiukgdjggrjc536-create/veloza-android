@@ -56,8 +56,8 @@ class CapturePopupActivity : ComponentActivity() {
                             SourceAction.DIRECT_DOWNLOAD -> runCatching {
                                 DownloadEngine.enqueue(this, result.directMediaUrl ?: rawUrl)
                             }.fold(
-                                onSuccess = { "ডাউনলোড Android Download Manager-এ যোগ হয়েছে। Notification-এ অগ্রগতি দেখুন।" },
-                                onFailure = { it.message ?: "ডাউনলোড শুরু করা যায়নি।" }
+                                onSuccess = { "Added to Android Downloads. Check notifications for progress." },
+                                onFailure = { it.message ?: "Could not start the download." }
                             )
                             SourceAction.OPEN_OFFICIAL_PROVIDER,
                             SourceAction.INVALID_URL -> result.message
@@ -167,22 +167,22 @@ private fun CapturePopup(
                     Column(Modifier.padding(14.dp)) {
                         Text("NOW PLAYING", color = PopupMuted, style = MaterialTheme.typography.labelSmall)
                         Spacer(Modifier.height(5.dp))
-                        Text(media?.title ?: "ভিডিওর লিংক শেয়ার করুন", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text(media?.title ?: "Share a video link", color = Color.White, fontWeight = FontWeight.SemiBold)
                         Text(listOfNotNull(media?.appLabel, media?.artist).joinToString(" · ")
-                            .ifBlank { "YouTube / TikTok অথবা সরাসরি মিডিয়া লিংক" },
+                            .ifBlank { "YouTube, TikTok or a direct media link" },
                             color = PopupMuted, style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 OutlinedTextField(
                     value = url, onValueChange = { url = it; feedback = ""; backendJob = null },
                     modifier = Modifier.fillMaxWidth(), singleLine = true,
-                    placeholder = { Text("ভিডিও লিংক পেস্ট করুন বা Share করুন") },
+                    placeholder = { Text("Paste or share a video link") },
                     label = { Text("Video link") },
                     trailingIcon = {
                         IconButton(onClick = {
                             val copied = readClipboard()
-                            if (copied.isNotBlank()) { url = copied; feedback = "Clipboard link যোগ হয়েছে।" }
-                            else feedback = "কোনো লিংক পাওয়া যায়নি। ভিডিও থেকে Share → VELOZA ব্যবহার করুন।"
+                            if (copied.isNotBlank()) { url = copied; feedback = "Link pasted from clipboard." }
+                            else feedback = "No link found. Use Share → VELOZA from the video app."
                         }) { Icon(Icons.Outlined.ContentPaste, contentDescription = "Paste link") }
                     },
                     shape = RoundedCornerShape(14.dp)
@@ -195,19 +195,19 @@ private fun CapturePopup(
                         }
                     }
                 } else {
-                    Text("ভিডিওতে Share চাপুন এবং VELOZA নির্বাচন করুন। Quick Settings Tile থেকেও এখানে লিংক পেস্ট করতে পারবেন।",
+                    Text("Use Share → VELOZA from the video app, or paste a link here.",
                         color = PopupMuted, style = MaterialTheme.typography.bodySmall)
                 }
                 Button(
                     onClick = {
                         if (url.isBlank()) {
-                            feedback = "আগে ভিডিওর লিংক দিন।"
+                            feedback = "Add a video link first."
                         } else if (resolution?.action == SourceAction.DIRECT_DOWNLOAD) {
                             feedback = onDownload(url)
                         } else if (resolution != null && resolution.action != SourceAction.INVALID_URL) {
                             scope.launch { loadBackendOptions(url) }
                         } else {
-                            feedback = resolution?.message ?: "লিংক যাচাই করুন।"
+                            feedback = resolution?.message ?: "Check the link and try again."
                         }
                     },
                     enabled = resolution != null && resolution.action != SourceAction.INVALID_URL && !loading,
@@ -234,13 +234,13 @@ private fun CapturePopup(
                                     onClick = {
                                         scope.launch {
                                             loading = true
-                                            feedback = "নির্বাচিত format-এর download link তৈরি হচ্ছে..."
+                                            feedback = "Preparing the selected download..."
                                             try {
                                                 val downloadUrl = BackendApi.selectOption(job.jobId, option.id)
                                                 DownloadEngine.enqueueProviderDownload(context, downloadUrl, option.mimeType)
-                                                feedback = "DownloadManager-এ যোগ হয়েছে। Notification-এ অগ্রগতি দেখুন।"
+                                                feedback = "Added to Android Downloads. Check notifications for progress."
                                             } catch (error: Exception) {
-                                                feedback = error.message ?: "Download link তৈরি করা যায়নি।"
+                                                feedback = error.message ?: "Could not prepare the download link."
                                             } finally {
                                                 loading = false
                                             }
@@ -260,10 +260,10 @@ private fun CapturePopup(
                             scope.launch {
                                 loading = true
                                 try {
-                                    feedback = "Job বাতিল হয়েছে: ${BackendApi.cancelJob(job.jobId)}"
+                                    feedback = "Job cancelled: ${BackendApi.cancelJob(job.jobId)}"
                                     backendJob = null
                                 } catch (error: Exception) {
-                                    feedback = error.message ?: "Job বাতিল করা যায়নি।"
+                                    feedback = error.message ?: "Could not cancel the job."
                                 } finally {
                                     loading = false
                                 }
