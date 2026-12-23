@@ -1,0 +1,245 @@
+import type { Env, Source } from "./types";
+import { json, now, makeId, makeToken, validToken, readJson, validSourceUrl, isTestMode, allowedEndpoint, hashAdminPassword, verifyAdminPassword } from "./security";
+import { resolveJob, selectOption } from "./providers";
+import { checkFilebase, deleteStoredObject, listTemporaryObjects, createAdminDownloadUrl } from "./storage";
+import { testGemini, testBrowser, adapterCatalog } from "./automation";
+const sourceOk=(s:string):s is Source=>/^[a-z0-9][a-z0-9_-]{1,39}$/.test(s);
+async function recordAdminLoginFailure(env:Env,ipHash:string){
+  const timestamp=Date.now();
+  await env.DB.prepare(`INSERT INTO admin_login_attempts(ip_hash,window_started_at,attempts,blocked_until) VALUES(?,?,1,0)
+    ON CONFLICT(ip_hash) DO UPDATE SET
+    attempts=CASE WHEN ?-admin_login_attempts.window_started_at>=900000 THEN 1 ELSE admin_login_attempts.attempts+1 END,
+    window_started_at=CASE WHEN ?-admin_login_attempts.window_started_at>=900000 THEN ? ELSE admin_login_attempts.window_started_at END,
+    blocked_until=CASE WHEN ?-admin_login_attempts.window_started_at>=900000 THEN 0 WHEN admin_login_attempts.attempts+1>=5 THEN ?+900000 ELSE admin_login_attempts.blocked_until END`)
+    .bind(ipHash,timestamp,timestamp,timestamp,timestamp,timestamp,timestamp).run();
+}
+async function adminRoutes(req:Request,env:Env,url:URL) {
+  if(url.pathname==="/admin/login"&&req.method==="POST") {
+    const body=await readJson(req,4096);
+    if(typeof body.password!=="string"||body.password.length>256) return json({error:"INVALID_CREDENTIALS"},401);
+    if(typeof env.TOKEN_SECRET!=="string"||env.TOKEN_SECRET.length<32) return json({error:"TOKEN_SECRET_MUST_BE_AT_LEAST_32_CHARACTERS"},503);
+    const ip=req.headers.get("cf-connecting-ip")||"unknown";
+    const ipHash=await crypto.subtle.sign("HMAC",await crypto.subtle.importKey("raw",new TextEncoder().encode(env.TOKEN_SECRET),{name:"HMAC",hash:"SHA-256"},false,["sign"]),new TextEncoder().encode("admin-login:"+ip));
+    const ipKey=btoa(String.fromCharCode(...new Uint8Array(ipHash))).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
+    const rate=await env.DB.prepare("SELECT blocked_until FROM admin_login_attempts WHERE ip_hash=?").bind(ipKey).first<any>();
+    if(rate&&Number(rate.blocked_until)>Date.now()) return new Response(JSON.stringify({error:"LOGIN_RATE_LIMITED"}),{status:429,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","retry-after":String(Math.ceil((Number(rate.blocked_until)-Date.now())/1000))}});
+    const stored=await env.DB.prepare("SELECT password_hash,salt,iterations FROM admin_credentials WHERE id=1").first<any>();
+    if(stored) {
+      if(!await verifyAdminPassword(body.password,stored)) {
+        await recordAdminLoginFailure(env,ipKey);
+        const updated=await env.DB.prepare("SELECT blocked_until FROM admin_login_attempts WHERE ip_hash=?").bind(ipKey).first<any>();
+        if(Number(updated?.blocked_until)>Date.now())return new Response(JSON.stringify({error:"LOGIN_RATE_LIMITED"}),{status:429,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","retry-after":String(Math.ceil((Number(updated.blocked_until)-Date.now())/1000))}});
+        return json({error:"INVALID_CREDENTIALS"},401);
+      }
+    } else {
+      if(!env.ADMIN_PASSWORD||body.password!==env.ADMIN_PASSWORD) {
+        await recordAdminLoginFailure(env,ipKey);
+        const updated=await env.DB.prepare("SELECT blocked_until FROM admin_login_attempts WHERE ip_hash=?").bind(ipKey).first<any>();
+        if(Number(updated?.blocked_until)>Date.now())return new Response(JSON.stringify({error:"LOGIN_RATE_LIMITED"}),{status:429,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","retry-after":String(Math.ceil((Number(updated.blocked_until)-Date.now())/1000))}});
+        return json({error:"INVALID_CREDENTIALS"},401);
+      }
+      const hashed=await hashAdminPassword(body.password);
+      await env.DB.prepare("INSERT OR IGNORE INTO admin_credentials(id,password_hash,salt,iterations,updated_at) VALUES(1,?,?,?,?)")
+        .bind(hashed.passwordHash,hashed.salt,hashed.iterations,now()).run();
+      const bootstrapped=await env.DB.prepare("SELECT password_hash,salt,iterations FROM admin_credentials WHERE id=1").first<any>();
+      if(!bootstrapped||!await verifyAdminPassword(body.password,bootstrapped)) return json({error:"ADMIN_BOOTSTRAP_CONFLICT"},409);
+    }
+    await env.DB.prepare("DELETE FROM admin_login_attempts WHERE ip_hash=?").bind(ipKey).run();
+    const credential=await env.DB.prepare("SELECT updated_at FROM admin_credentials WHERE id=1").first<any>();
+    if(!credential?.updated_at)return json({error:"ADMIN_CREDENTIAL_NOT_FOUND"},503);
+    return json({token:await makeToken(env,credential.updated_at)});
+  }
+  if(!await validToken(env,req)) return json({error:"UNAUTHORIZED"},401);
+  if(url.pathname==="/admin/automation"&&req.method==="GET") return json({gemini:{configured:!!env.GEMINI_API_KEY,model:env.GEMINI_MODEL||"gemini-3.5-flash-lite"},browser:{configured:!!env.BROWSER,engine:"Cloudflare Browser Run / Playwright"},adapters:adapterCatalog});
+  if(url.pathname==="/admin/automation/gemini-test"&&req.method==="POST") {
+    try { return json(await testGemini(env)); } catch(e) { return json({ok:false,error:e instanceof Error?e.message:"GEMINI_TEST_FAILED"},502); }
+  }
+  if(url.pathname==="/admin/automation/browser-test"&&req.method==="POST") {
+    try { return json(await testBrowser(env)); } catch(e) { return json({ok:false,error:e instanceof Error?e.message:"BROWSER_TEST_FAILED"},502); }
+  }
+  if(url.pathname==="/admin/password"&&req.method==="POST") {
+    const body=await readJson(req,4096);
+    if(typeof body.currentPassword!=="string"||typeof body.newPassword!=="string") return json({error:"PASSWORD_FIELDS_REQUIRED"},400);
+    if(body.newPassword.length<12||body.newPassword.length>256) return json({error:"NEW_PASSWORD_MUST_BE_12_TO_256_CHARACTERS"},400);
+    const stored=await env.DB.prepare("SELECT password_hash,salt,iterations FROM admin_credentials WHERE id=1").first<any>();
+    if(!stored||!await verifyAdminPassword(body.currentPassword,stored)) return json({error:"CURRENT_PASSWORD_INCORRECT"},401);
+    const hashed=await hashAdminPassword(body.newPassword);
+    const current=await env.DB.prepare("SELECT updated_at FROM admin_credentials WHERE id=1").first<any>();
+    const previous=Date.parse(current?.updated_at||"");
+    const updatedAt=new Date(Math.max(Date.now(),Number.isFinite(previous)?previous+1:0)).toISOString();
+    await env.DB.prepare("UPDATE admin_credentials SET password_hash=?,salt=?,iterations=?,updated_at=? WHERE id=1")
+      .bind(hashed.passwordHash,hashed.salt,hashed.iterations,updatedAt).run();
+    return json({ok:true,message:"ADMIN_PASSWORD_UPDATED"});
+  }
+  if(url.pathname==="/admin/storage/objects"&&req.method==="GET") {
+    const objects=await listTemporaryObjects(env,50);
+    return json({objects});
+  }
+  if(url.pathname==="/admin/storage/download"&&req.method==="POST") {
+    const body=await readJson(req,2048);
+    if(typeof body.key!=="string") return json({error:"STORAGE_KEY_REQUIRED"},400);
+    try { return json({downloadUrl:await createAdminDownloadUrl(env,body.key),expiresIn:300}); }
+    catch(e) { return json({error:e instanceof Error?e.message:"STORAGE_DOWNLOAD_FAILED"},400); }
+  }
+  if(url.pathname==="/admin/storage/delete"&&req.method==="POST") {
+    const body=await readJson(req,2048);
+    if(typeof body.key!=="string"||!body.key.startsWith("temporary/")||body.key.includes("..")||body.key.length>512) return json({error:"INVALID_STORAGE_KEY"},400);
+    try {
+      await deleteStoredObject(env,body.key);
+      await env.DB.prepare("UPDATE jobs SET result_object_key=NULL,result_url=NULL WHERE result_object_key=?").bind(body.key).run();
+      return json({ok:true});
+    } catch(e) { return json({error:e instanceof Error?e.message:"STORAGE_DELETE_FAILED"},502); }
+  }
+  if(url.pathname==="/admin/storage"&&req.method==="GET") {
+    try { const status=await checkFilebase(env); return json({ok:true,...status}); }
+    catch(e) { return json({ok:false,error:e instanceof Error?e.message:"FILEBASE_CHECK_FAILED"},503); }
+  }
+  if(url.pathname==="/admin/overview"&&req.method==="GET") {
+    const [counts,recent]=await Promise.all([
+      env.DB.prepare("SELECT status,COUNT(*) AS count FROM jobs GROUP BY status").all<any>(),
+      env.DB.prepare("SELECT id,source,status,created_at,updated_at,expires_at,error_code FROM jobs ORDER BY created_at DESC LIMIT 50").all<any>()
+    ]);
+    const totals:Record<string,number>={processing:0,awaiting_selection:0,ready:0,unsupported:0,failed:0};
+    for(const row of counts.results||[]) totals[row.status]=Number(row.count)||0;
+    return json({totals,total:Object.values(totals).reduce((a,b)=>a+b,0),recent:recent.results||[]});
+  }
+  if(url.pathname==="/admin/config"&&req.method==="GET") {
+    const rows=await env.DB.prepare("SELECT source,display_name,endpoint,enabled,authorization_note,url_hosts FROM providers").all<any>();
+    const out:Record<string,unknown>={};
+    for(const r of rows.results||[]) out[r.source]={displayName:r.display_name,endpoint:r.endpoint||"",enabled:!!r.enabled,authorizationNote:r.authorization_note||"",urlHosts:r.url_hosts||""};
+    return json({testMode:isTestMode(env),providers:out});
+  }
+  if(url.pathname==="/admin/providers"&&req.method==="POST") {
+    const body=await readJson(req,4096);
+    if(typeof body.websiteUrl!=="string"||!body.websiteUrl.trim()) return json({error:"PROVIDER_WEBSITE_URL_REQUIRED"},400);
+    let websiteUrl: string;
+    try { websiteUrl=allowedEndpoint(body.websiteUrl.trim(),env); } catch(e) { return json({error:e instanceof Error?e.message:"INVALID_PROVIDER_WEBSITE_URL"},400); }
+    const parsed=new URL(websiteUrl);
+    const host=parsed.hostname.toLowerCase().replace(/^www\\./,"");
+    const source=host.replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,40);
+    const displayName=host;
+    if(!sourceOk(source)) return json({error:"INVALID_PROVIDER_WEBSITE_HOST"},400);
+    try {
+      await env.DB.prepare("INSERT INTO providers(source,display_name,endpoint,enabled,authorization_note,updated_at,url_hosts) VALUES(?,?,?,0,?,?,?)")
+        .bind(source,displayName,websiteUrl,"Website saved; processing adapter not yet verified.",now(),"").run();
+    } catch { return json({error:"PROVIDER_ALREADY_EXISTS"},409); }
+    return json({ok:true,source,displayName,websiteUrl,enabled:false,processingReady:false},201);
+  }
+  const parts=url.pathname.split("/");
+  if(parts.length===4&&parts[1]==="admin"&&parts[2]==="providers"&&/^[a-z0-9][a-z0-9_-]{1,39}$/.test(parts[3])&&req.method==="PUT") {
+    const source=parts[3] as Source,body=await readJson(req,8192);
+    if(typeof body.enabled!=="boolean") return json({error:"INVALID_ENABLED_VALUE"},400);
+    const urlHosts=String(body.urlHosts||"").split(",").map((h:string)=>h.trim().toLowerCase()).filter(Boolean);
+    if(urlHosts.some((h:string)=>!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(h))) return json({error:"INVALID_URL_HOSTS"},400);
+    if(body.endpoint!==undefined&&typeof body.endpoint!=="string") return json({error:"INVALID_PROVIDER_ENDPOINT"},400);
+    if(body.authorizationNote!==undefined&&typeof body.authorizationNote!=="string") return json({error:"INVALID_AUTHORIZATION_NOTE"},400);
+    let endpoint:string|null=null;
+    try { endpoint=body.endpoint?.trim()?allowedEndpoint(body.endpoint.trim(),env):null; }
+    catch(e) { return json({error:e instanceof Error?e.message:"INVALID_PROVIDER_ENDPOINT"},400); }
+    const note=(body.authorizationNote||"").trim();
+    if(note.length>500) return json({error:"AUTHORIZATION_NOTE_TOO_LONG"},400);
+    if(body.enabled&&(!endpoint||!note)) return json({error:!endpoint?"ENDPOINT_REQUIRED":"AUTHORIZATION_NOTE_REQUIRED"},400);
+    await env.DB.prepare("UPDATE providers SET endpoint=?,enabled=?,authorization_note=?,updated_at=?,url_hosts=? WHERE source=?")
+      .bind(endpoint,body.enabled?1:0,note,now(),urlHosts.join(","),source).run();
+    return json({ok:true,source,enabled:body.enabled});
+  }
+  return json({error:"NOT_FOUND"},404);
+}
+async function publicRoutes(req:Request,env:Env,url:URL) {
+  if(url.pathname==="/health") return json({ok:true,service:"veloza-backend",mode:isTestMode(env)?"test":"live",time:now()});
+  if(url.pathname==="/v1/providers"&&req.method==="GET") {
+    const rows=await env.DB.prepare("SELECT source,display_name,enabled,url_hosts FROM providers").all<any>();
+    return json({mode:isTestMode(env)?"test":"live",providers:(rows.results||[]).map(r=>({source:r.source,name:r.display_name,enabled:isTestMode(env)||!!r.enabled,urlHosts:r.url_hosts||""}))});
+  }
+  if(url.pathname==="/v1/jobs"&&req.method==="POST") {
+    const body=await readJson(req),source=String(body.source||""),input=String(body.url||"");
+    if(!sourceOk(source)) return json({error:"UNSUPPORTED_SOURCE"},400);
+    const provider=await env.DB.prepare("SELECT enabled FROM providers WHERE source=?").bind(source).first<any>();
+    if(!provider) return json({error:"UNSUPPORTED_SOURCE"},400);
+    if(!validSourceUrl(input,source)) return json({error:"INVALID_URL_OR_SOURCE_MISMATCH"},400);
+    const jobId=makeId(),created=now(),expires=new Date(Date.now()+30*60*1000).toISOString();
+    try {
+      const resolved=await resolveJob(env,source,input,jobId);
+      if(!resolved) {
+        await env.DB.prepare("INSERT INTO jobs(id,source,input_url,status,created_at,updated_at,expires_at,error_code) VALUES(?,?,?,?,?,?,?,?)")
+          .bind(jobId,source,input,"unsupported",created,created,expires,"PROVIDER_NOT_CONFIGURED").run();
+        return json({jobId,status:"unsupported",errorCode:"PROVIDER_NOT_CONFIGURED"},202);
+      }
+      await env.DB.prepare("INSERT INTO jobs(id,source,input_url,status,provider_job_id,options_json,created_at,updated_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?)")
+        .bind(jobId,source,input,"awaiting_selection",resolved.providerJobId,JSON.stringify(resolved.options),created,created,expires).run();
+      return json({jobId,status:"awaiting_selection",options:resolved.options,testMode:resolved.testMode},201);
+    } catch(e) { return json({error:e instanceof Error?e.message:"PROVIDER_ERROR"},502); }
+  }
+  const parts=url.pathname.split("/");
+  if(parts.length===5&&parts[1]==="v1"&&parts[2]==="jobs"&&parts[4]==="cancel"&&req.method==="POST") {
+    const row=await env.DB.prepare("SELECT id,status,expires_at FROM jobs WHERE id=?").bind(parts[3]).first<any>();
+    if(!row) return json({error:"JOB_NOT_FOUND"},404);
+    if(Date.parse(row.expires_at)<=Date.now()) return json({error:"JOB_EXPIRED",status:row.status},410);
+    if(!["processing","awaiting_selection"].includes(row.status)) return json({error:"JOB_NOT_CANCELLABLE",status:row.status},409);
+    await env.DB.prepare("UPDATE jobs SET status='failed',error_code='JOB_CANCELLED',updated_at=? WHERE id=?").bind(now(),row.id).run();
+    return json({jobId:row.id,status:"cancelled"});
+  }
+  if(parts.length===5&&parts[1]==="v1"&&parts[2]==="jobs"&&parts[4]==="select"&&req.method==="POST") {
+    const row=await env.DB.prepare("SELECT * FROM jobs WHERE id=?").bind(parts[3]).first<any>();
+    if(!row) return json({error:"JOB_NOT_FOUND"},404);
+    if(Date.parse(row.expires_at)<=Date.now()) {
+      await env.DB.prepare("UPDATE jobs SET status='failed',error_code='JOB_EXPIRED',updated_at=? WHERE id=?").bind(now(),row.id).run();
+      return json({error:"JOB_EXPIRED",status:"failed"},410);
+    }
+    if(row.status!=="awaiting_selection") return json({error:"JOB_NOT_SELECTABLE"},409);
+    const body=await readJson(req,4096),options=JSON.parse(row.options_json||"[]");
+    if(typeof body.optionId!=="string"||!options.some((o:any)=>o.id===body.optionId)) return json({error:"INVALID_OPTION"},400);
+    try {
+      const result=await selectOption(env,row.source as Source,row,body.optionId);
+      await env.DB.prepare("UPDATE jobs SET status='ready',selected_option_id=?,result_url=?,updated_at=? WHERE id=?")
+        .bind(body.optionId,result.downloadUrl,now(),row.id).run();
+      if(result.objectKey) await env.DB.prepare("UPDATE jobs SET result_object_key=? WHERE id=?").bind(result.objectKey,row.id).run();
+      return json({jobId:row.id,status:"ready",downloadUrl:result.downloadUrl,expiresAt:result.expiresAt,testMode:result.testMode,stored:!!result.objectKey});
+    } catch(e) { return json({error:e instanceof Error?e.message:"SELECTION_FAILED"},502); }
+  }
+  if(parts.length===4&&parts[1]==="v1"&&parts[2]==="jobs"&&req.method==="GET") {
+    const row=await env.DB.prepare("SELECT id,source,status,options_json,error_code,expires_at,selected_option_id FROM jobs WHERE id=?").bind(parts[3]).first<any>();
+    if(!row) return json({error:"JOB_NOT_FOUND"},404);
+    if(Date.parse(row.expires_at)<=Date.now() && row.status!=="failed") {
+      await env.DB.prepare("UPDATE jobs SET status='failed',error_code='JOB_EXPIRED',updated_at=? WHERE id=?").bind(now(),row.id).run();
+      row.status="failed";row.error_code="JOB_EXPIRED";
+    }
+    const publicStatus=row.error_code==="JOB_CANCELLED"?"cancelled":row.status;
+    return json({jobId:row.id,source:row.source,status:publicStatus,options:row.options_json?JSON.parse(row.options_json):[],selectedOptionId:row.selected_option_id,errorCode:row.error_code,expiresAt:row.expires_at});
+  }
+  return json({error:"NOT_FOUND"},404);
+}
+export default { async scheduled(_event:ScheduledEvent,env:Env,ctx:ExecutionContext) {
+  ctx.waitUntil((async()=>{
+    const expired=await env.DB.prepare("SELECT id,result_object_key FROM jobs WHERE expires_at<=? AND result_object_key IS NOT NULL LIMIT 100").bind(now()).all<any>();
+    for(const row of expired.results||[]) {
+      try { await deleteStoredObject(env,row.result_object_key); await env.DB.prepare("UPDATE jobs SET result_object_key=NULL,result_url=NULL WHERE id=?").bind(row.id).run(); }
+      catch { /* keep the key so the next scheduled run retries cleanup */ }
+    }
+  })());
+}, async fetch(req:Request,env:Env):Promise<Response> {
+  const url=new URL(req.url);
+  try {
+    if(req.method==="OPTIONS") return new Response(null,{status:204,headers:{"access-control-allow-origin":"*","access-control-allow-methods":"GET,POST,PUT,OPTIONS","access-control-allow-headers":"content-type,authorization"}});
+    const isAdminApi=url.pathname==="/admin/login"||url.pathname==="/admin/password"||url.pathname==="/admin/config"||url.pathname==="/admin/overview"||url.pathname==="/admin/providers"||url.pathname.startsWith("/admin/storage")||url.pathname.startsWith("/admin/providers/")||url.pathname.startsWith("/admin/automation");
+    let res:Response;
+    if(isAdminApi) res=await adminRoutes(req,env,url);
+    else if((url.pathname==="/"||url.pathname==="/admin"||url.pathname==="/admin/")&&req.method==="GET") {
+      const assetUrl=new URL("/",req.url);
+      res=await env.ASSETS.fetch(new Request(assetUrl,req));
+    } else res=await publicRoutes(req,env,url);
+    const headers=new Headers(res.headers);
+    headers.set("access-control-allow-origin","*");headers.set("access-control-allow-methods","GET,POST,PUT,DELETE,OPTIONS");headers.set("access-control-allow-headers","content-type,authorization");
+    headers.set("x-content-type-options","nosniff");headers.set("referrer-policy","no-referrer");headers.set("x-frame-options","DENY");
+    if(url.pathname==="/"||url.pathname==="/admin"||url.pathname==="/admin/"){
+      headers.set("cache-control","no-store");
+      headers.set("content-security-policy","default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+    }
+    return new Response(res.body,{status:res.status,headers});
+  } catch(e) {
+    const message=e instanceof Error?e.message:"INTERNAL_ERROR";
+    if(message==="INVALID_JSON")return json({error:message},400);
+    if(message==="BODY_TOO_LARGE")return json({error:message},413);
+    return json({error:message},500);
+  }
+}};
