@@ -171,6 +171,11 @@ private fun VelozaApp(
                     icon = { Icon(Icons.Outlined.History, null) }, label = { Text("History") }
                 )
                 NavigationBarItem(
+                    selected = route == "engine",
+                    onClick = { nav.navigate("engine") { launchSingleTop = true; popUpTo(nav.graph.findStartDestination().id) } },
+                    icon = { Icon(Icons.Outlined.Download, null) }, label = { Text("Engine") }
+                )
+                NavigationBarItem(
                     selected = route == "settings",
                     onClick = { nav.navigate("settings") { launchSingleTop = true; popUpTo(nav.graph.findStartDestination().id) } },
                     icon = { Icon(Icons.Outlined.Settings, null) }, label = { Text("Settings") }
@@ -202,6 +207,7 @@ private fun VelozaApp(
                 composable("history") {
                     SimpleScreen("Your history", "এখনো কোনো ডাউনলোড রেকর্ড নেই। সমর্থিত ডাউনলোড ইঞ্জিন যুক্ত হলে এখানে সম্পূর্ণ ইতিহাস দেখা যাবে।")
                 }
+                composable("engine") { DownloadEngineConfigScreen() }
                 composable("settings") { SettingsScreen() }
             }
 
