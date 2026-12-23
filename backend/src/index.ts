@@ -154,8 +154,8 @@ async function publicRoutes(req:Request,env:Env,url:URL) {
       const errorCode=e instanceof Error?e.message:"PROVIDER_ERROR";
       await env.DB.prepare("INSERT INTO jobs(id,source,input_url,status,created_at,updated_at,expires_at,error_code) VALUES(?,?,?,?,?,?,?,?)")
         .bind(jobId,source,input,"failed",created,now(),expires,errorCode).run();
-      await env.DB.prepare("INSERT INTO job_errors(id,job_id,source,error_code,created_at) VALUES(?,?,?,?,?)")
-        .bind(makeId(),jobId,source,errorCode,now()).run();
+      try { await env.DB.prepare("INSERT INTO job_errors(id,job_id,source,error_code,created_at) VALUES(?,?,?,?,?)")
+        .bind(makeId(),jobId,source,errorCode,now()).run(); } catch { /* migration may still be rolling out */ }
       return json({jobId,status:"failed",errorCode,error:errorCode},502);
     }
   }
@@ -183,13 +183,13 @@ async function publicRoutes(req:Request,env:Env,url:URL) {
       await env.DB.prepare("UPDATE jobs SET status='ready',selected_option_id=?,result_url=?,updated_at=? WHERE id=?")
         .bind(body.optionId,result.downloadUrl,now(),row.id).run();
       if(result.objectKey) await env.DB.prepare("UPDATE jobs SET result_object_key=? WHERE id=?").bind(result.objectKey,row.id).run();
-      await env.DB.prepare("INSERT INTO download_records(id,job_id,provider,option_id,object_key,expires_at,created_at,status) VALUES(?,?,?,?,?,?,?,'ready')")
-        .bind(makeId(),row.id,result.provider,body.optionId,result.objectKey||null,result.expiresAt,now()).run();
+      try { await env.DB.prepare("INSERT INTO download_records(id,job_id,provider,option_id,object_key,expires_at,created_at,status) VALUES(?,?,?,?,?,?,?,'ready')")
+        .bind(makeId(),row.id,result.provider,body.optionId,result.objectKey||null,result.expiresAt,now()).run(); } catch { /* migration may still be rolling out */ }
       return json({jobId:row.id,status:"ready",downloadUrl:result.downloadUrl,expiresAt:result.expiresAt,testMode:result.testMode,stored:!!result.objectKey,provider:result.provider});
     } catch(e) {
       const errorCode=e instanceof Error?e.message:"SELECTION_FAILED";
       await env.DB.prepare("UPDATE jobs SET status='failed',error_code=?,updated_at=? WHERE id=?").bind(errorCode,now(),row.id).run();
-      await env.DB.prepare("INSERT INTO job_errors(id,job_id,source,error_code,created_at) VALUES(?,?,?,?,?)").bind(makeId(),row.id,row.source,errorCode,now()).run();
+      try { await env.DB.prepare("INSERT INTO job_errors(id,job_id,source,error_code,created_at) VALUES(?,?,?,?,?)").bind(makeId(),row.id,row.source,errorCode,now()).run(); } catch { /* migration may still be rolling out */ }
       return json({error:errorCode,errorCode,status:"failed"},502);
     }
   }
@@ -215,10 +215,12 @@ export default { async scheduled(_event:ScheduledEvent,env:Env,ctx:ExecutionCont
         await env.DB.prepare("UPDATE download_records SET status='deleted' WHERE job_id=? AND object_key=?").bind(row.id,row.result_object_key).run();
       } catch { /* keep the key so the next scheduled run retries cleanup */ }
     }
-    await env.DB.prepare("UPDATE download_records SET status='expired' WHERE status='ready' AND expires_at<=?").bind(now()).run();
     const retention=new Date(Date.now()-30*24*60*60*1000).toISOString();
-    await env.DB.prepare("DELETE FROM provider_attempts WHERE finished_at<?").bind(retention).run();
-    await env.DB.prepare("DELETE FROM job_errors WHERE created_at<?").bind(retention).run();
+    try {
+      await env.DB.prepare("UPDATE download_records SET status='expired' WHERE status='ready' AND expires_at<=?").bind(now()).run();
+      await env.DB.prepare("DELETE FROM provider_attempts WHERE finished_at<?").bind(retention).run();
+      await env.DB.prepare("DELETE FROM job_errors WHERE created_at<?").bind(retention).run();
+    } catch { /* metadata migrations may still be rolling out */ }
   })());
 }, async fetch(req:Request,env:Env):Promise<Response> {
   const url=new URL(req.url);
