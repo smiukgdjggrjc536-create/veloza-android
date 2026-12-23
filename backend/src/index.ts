@@ -1,7 +1,7 @@
 import type { Env, Source } from "./types";
 import { json, now, makeId, makeToken, validToken, readJson, validSourceUrl, isTestMode, hashAdminPassword, verifyAdminPassword } from "./security";
 import { resolveJob, selectOption } from "./providers";
-import { checkFilebase, deleteStoredObject, listTemporaryObjects, createAdminDownloadUrl } from "./storage";
+import { checkFilebase, deleteStoredObject, listTemporaryObjects, createAdminDownloadUrl, uploadAdminFile } from "./storage";
 import { testGemini, testBrowser } from "./automation";
 import { providerAdminRoutes } from "./provider-admin";
 const sourceOk=(s:string):s is Source=>/^[a-z0-9][a-z0-9_-]{1,39}$/.test(s);
@@ -82,6 +82,13 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
     await env.DB.prepare("UPDATE admin_credentials SET password_hash=?,salt=?,iterations=?,updated_at=? WHERE id=1")
       .bind(hashed.passwordHash,hashed.salt,hashed.iterations,updatedAt).run();
     return json({ok:true,message:"ADMIN_PASSWORD_UPDATED"});
+  }
+  if(url.pathname==="/admin/storage/upload"&&req.method==="POST") {
+    const form=await req.formData();
+    const file=form.get("file");
+    if(!(file instanceof File))return json({error:"UPLOAD_FILE_REQUIRED"},400);
+    try{return json(await uploadAdminFile(env,file),201)}
+    catch(e){return json({error:e instanceof Error?e.message:"STORAGE_UPLOAD_FAILED"},400)}
   }
   if(url.pathname==="/admin/storage/objects"&&req.method==="GET") {
     const objects=await listTemporaryObjects(env,50);
