@@ -188,12 +188,12 @@ describe("VELOZA Worker live provider and job flow",()=>{
     const after=await worker.fetch(new Request("https://veloza.test/admin/providers",{headers}),env);
     expect((await after.json() as any).providers).toHaveLength(0);
   });
-  it("requires the configured app API key for public v1 endpoints",async()=>{
-    const env=testEnv();(env as any).VELOZA_APP_API_KEY="unit-test-app-key-123456789";
-    const denied=await worker.fetch(new Request("https://veloza.test/v1/providers"),env);
-    expect(denied.status).toBe(401);
-    const allowed=await worker.fetch(new Request("https://veloza.test/v1/providers",{headers:{"X-VELOZA-API-KEY":"unit-test-app-key-123456789"}}),env);
-    expect(allowed.status).toBe(200);
+  it("allows keyless public v1 provider discovery",async()=>{
+    const env=testEnv();(env as any).VELOZA_APP_API_KEY="legacy-key-must-not-be-required";
+    const withoutKey=await worker.fetch(new Request("https://veloza.test/v1/providers"),env);
+    expect(withoutKey.status).toBe(200);
+    const withLegacyKey=await worker.fetch(new Request("https://veloza.test/v1/providers",{headers:{"X-VELOZA-API-KEY":"legacy-key-must-not-be-required"}}),env);
+    expect(withLegacyKey.status).toBe(200);
   });
   it("rate-limits repeated incorrect administrator passwords",async()=>{
     const env=testEnv();
