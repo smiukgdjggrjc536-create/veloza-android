@@ -62,7 +62,9 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
   const providerAdminResponse=await providerAdminRoutes(req,env,url);
   if(providerAdminResponse)return providerAdminResponse;
   if(url.pathname==="/admin/session"&&req.method==="GET") return json({ok:true,authenticated:true});
-  if(url.pathname==="/admin/automation"&&req.method==="GET") return json({gemini:{configured:!!env.GEMINI_API_KEY,model:env.GEMINI_MODEL||"gemini-3.5-flash-lite"},browser:{configured:!!env.BROWSER,engine:"Cloudflare Browser Run / Playwright"},adapters:[]});
+  if(url.pathname==="/admin/automation"&&req.method==="GET") return json({gemini:{configured:!!env.GEMINI_API_KEY,model:env.GEMINI_MODEL||"gemini-3.5-flash-lite"},browser:{configured:!!env.BROWSER,engine:"Cloudflare Browser Run / Playwright"},schedule:{task:"Temporary media cleanup and log retention",cron:"*/15 * * * *",configured:true},adapters:[]});
+  if(url.pathname==="/admin/automation/runs"&&req.method==="GET") { const rows=await env.DB.prepare("SELECT id,task_name,status,started_at,finished_at,details_json,error_code FROM automation_runs ORDER BY started_at DESC LIMIT 30").all<any>(); return json({runs:rows.results||[]}); }
+  if(url.pathname==="/admin/automation/logs"&&req.method==="GET") { const [errors,attempts]=await Promise.all([env.DB.prepare("SELECT job_id,source,error_code,created_at FROM job_errors ORDER BY created_at DESC LIMIT 30").all<any>(),env.DB.prepare("SELECT job_id,provider,outcome,error_code,started_at,duration_ms FROM provider_attempts ORDER BY started_at DESC LIMIT 30").all<any>()]); return json({errors:errors.results||[],attempts:attempts.results||[]}); }
   if(url.pathname==="/admin/automation/gemini-test"&&req.method==="POST") {
     try { return json(await testGemini(env)); } catch(e) { return json({ok:false,error:e instanceof Error?e.message:"GEMINI_TEST_FAILED"},502); }
   }
@@ -234,20 +236,30 @@ async function publicRoutes(req:Request,env:Env,url:URL) {
 }
 export default { async scheduled(_event:ScheduledEvent,env:Env,ctx:ExecutionContext) {
   ctx.waitUntil((async()=>{
-    const expired=await env.DB.prepare("SELECT id,result_object_key FROM jobs WHERE expires_at<=? AND result_object_key IS NOT NULL LIMIT 100").bind(now()).all<any>();
-    for(const row of expired.results||[]) {
-      try {
-        await deleteStoredObject(env,row.result_object_key);
-        await env.DB.prepare("UPDATE jobs SET result_object_key=NULL,result_url=NULL WHERE id=?").bind(row.id).run();
-        await env.DB.prepare("UPDATE download_records SET status='deleted' WHERE job_id=? AND object_key=?").bind(row.id,row.result_object_key).run();
-      } catch { /* keep the key so the next scheduled run retries cleanup */ }
-    }
-    const retention=new Date(Date.now()-30*24*60*60*1000).toISOString();
+    const runId=makeId(),started=now();
+    let removed=0,cleanupFailures=0;
     try {
-      await env.DB.prepare("UPDATE download_records SET status='expired' WHERE status='ready' AND expires_at<=?").bind(now()).run();
-      await env.DB.prepare("DELETE FROM provider_attempts WHERE finished_at<?").bind(retention).run();
-      await env.DB.prepare("DELETE FROM job_errors WHERE created_at<?").bind(retention).run();
-    } catch { /* metadata migrations may still be rolling out */ }
+      const expired=await env.DB.prepare("SELECT id,result_object_key FROM jobs WHERE expires_at<=? AND result_object_key IS NOT NULL LIMIT 100").bind(now()).all<any>();
+      for(const row of expired.results||[]) {
+        try {
+          await deleteStoredObject(env,row.result_object_key);
+          await env.DB.prepare("UPDATE jobs SET result_object_key=NULL,result_url=NULL WHERE id=?").bind(row.id).run();
+          await env.DB.prepare("UPDATE download_records SET status='deleted' WHERE job_id=? AND object_key=?").bind(row.id,row.result_object_key).run();
+          removed++;
+        } catch { cleanupFailures++; }
+      }
+      const retention=new Date(Date.now()-30*24*60*60*1000).toISOString();
+      try {
+        await env.DB.prepare("UPDATE download_records SET status='expired' WHERE status='ready' AND expires_at<=?").bind(now()).run();
+        await env.DB.prepare("DELETE FROM provider_attempts WHERE finished_at<?").bind(retention).run();
+        await env.DB.prepare("DELETE FROM job_errors WHERE created_at<?").bind(retention).run();
+      } catch { cleanupFailures++; }
+      await env.DB.prepare("INSERT INTO automation_runs(id,task_name,status,started_at,finished_at,details_json,error_code) VALUES(?,?,?,?,?,?,?)")
+        .bind(runId,"temporary-media-cleanup",cleanupFailures?"partial":"success",started,now(),JSON.stringify({expiredFilesRemoved:removed,cleanupFailures}),cleanupFailures?"CLEANUP_PARTIAL":null).run();
+    } catch(error) {
+      try { await env.DB.prepare("INSERT INTO automation_runs(id,task_name,status,started_at,finished_at,details_json,error_code) VALUES(?,?,?,?,?,?,?)")
+        .bind(runId,"temporary-media-cleanup","failed",started,now(),JSON.stringify({expiredFilesRemoved:removed,cleanupFailures}),error instanceof Error?error.message:"AUTOMATION_FAILED").run(); } catch {}
+    }
   })());
 }, async fetch(req:Request,env:Env):Promise<Response> {
   const url=new URL(req.url);
