@@ -23,7 +23,7 @@ function option(id:string,label:string,mimeType:string,size:unknown,url:unknown,
 }
 function errorCode(status:number){return status===401? "PROVIDER_AUTH_FAILED":status===429?"PROVIDER_RATE_LIMITED":status>=500?"PROVIDER_UPSTREAM_ERROR":"PROVIDER_REJECTED";}
 async function call(url:string,key:string,provider:string){
- const response=await fetch(url,{headers:{"accept":"application/json","x-api-key":key,"X-API-Key":key},redirect:"manual",signal:AbortSignal.timeout(20000)});
+ const response=await fetch(url,{headers:{"accept":"application/json",[provider==="boxland"?"X-API-Key":"x-api-key"]:key},redirect:"manual",signal:AbortSignal.timeout(20000)});
  if(response.status>=300&&response.status<400)throw new Error("PROVIDER_REDIRECT_BLOCKED");
  if(!response.ok)throw new Error(errorCode(response.status));
  return await response.json() as any;
