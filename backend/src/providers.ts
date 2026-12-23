@@ -86,9 +86,9 @@ export async function resolveJob(env:Env,source:Source,inputUrl:string,jobId:str
     await recordAttempt(env,jobId,p.id,started,"success");
     return {status:"ready",providerJobId:JSON.stringify(resolved.state),options:resolved.options,testMode:false};
    }catch(error){
-    const code=error instanceof Error?error.message:"PROVIDER_FAILED";
+    const code=error instanceof Error?(error.name==="TimeoutError"?"PROVIDER_TIMEOUT":error.name==="TypeError"?"PROVIDER_NETWORK_ERROR":error.message):"PROVIDER_FAILED";
     await recordAttempt(env,jobId,p.id,started,"failure",code);
-    const retryable=code==="PROVIDER_RATE_LIMITED"||code==="PROVIDER_TIMEOUT"||/^PROVIDER_HTTP_5\\d\\d$/.test(code);
+    const retryable=code==="PROVIDER_RATE_LIMITED"||code==="PROVIDER_TIMEOUT"||code==="PROVIDER_NETWORK_ERROR"||/^PROVIDER_HTTP_5\\d\\d$/.test(code);
     if(attempt===0&&retryable)continue;
     failures.push(code);break;
    }
