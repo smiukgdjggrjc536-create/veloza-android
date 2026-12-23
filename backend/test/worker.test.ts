@@ -112,7 +112,7 @@ describe("VELOZA Worker live provider and job flow",()=>{
     const env=testEnv();
     const response=await worker.fetch(new Request("https://veloza.test/v1/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({source:"tiktok",url:"https://www.tiktok.com/@demo/video/789"})}),env);
     expect(response.status).toBe(502);
-    expect((await response.json() as any).error).toBe("TIKTOK_PROVIDER_SECRETS_NOT_CONFIGURED");
+    expect((await response.json() as any).error).toBe("PROVIDER_NOT_CONFIGURED");
   });
   it("keeps YouTube deferred and rejects unknown provider IDs",async()=>{
     const env=testEnv();
