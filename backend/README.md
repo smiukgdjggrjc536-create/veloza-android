@@ -1,50 +1,59 @@
 # VELOZA Backend
 
-Cloudflare Worker download engine for the existing Android app. Backend-only integration; Android is not part of this project change.
+Cloudflare Worker download backend for the VELOZA Android application.
 
-## Live provider routing
+## Public API contract
 
-TikTok is handled by two direct API adapters:
+- `GET /health` — worker health.
+- `GET /v1/providers` — enabled source hosts for Android share-intent routing.
+- `POST /v1/jobs` — `{"url":"https://www.tiktok.com/...","source":"tiktok"}`; resolves real options from enabled provider integrations.
+- `GET /v1/jobs/:id` — job state and actual options.
+- `POST /v1/jobs/:id/select` — `{"optionId":"..."}`; validates the chosen option and returns a short-lived HTTPS delivery URL.
+- `POST /v1/jobs/:id/cancel` — cancel a pending job.
 
-1. **Boxland** is the primary provider. The Worker calls `GET https://boxland.app/api/v1/video/info?url=<TikTok URL>` with the `X-API-Key` header and converts its real `formats[].download_url` entries into selectable options.
-2. **TikUltra** is the fallback provider. If Boxland is not configured or its request/response fails, the Worker calls `GET https://api.tikultra.com/v1/video/no-watermark?url=<TikTok URL>` with `x-api-key` and uses the returned `download_url` (or `play_url_no_watermark`).
+If the Worker Secret `VELOZA_APP_API_KEY` is configured, every `/v1/*` request (except `/health`) must include `X-VELOZA-API-KEY`. The Android app stores the value in app-private preferences; a key embedded in a distributed APK is not a true secret and must not be treated as strong client authentication.
 
-The API keys are read only from Cloudflare Worker Secrets:
-- `BOXLAND_API_KEY`
-- `TIKULTRA_API_KEY`
+## Generic provider registry
 
-Never commit provider keys, put them in D1, or send them to Android. Configure the two secrets in the Cloudflare Worker settings when ready. The dashboard reports only whether each secret exists; it never reveals values.
+Admin users manage provider integrations at `/admin/provider-manager`. The registry is stored in D1 and supports multiple providers, source host matching, priority ordering, enable/disable, edit/delete, live API test and automatic failover.
 
-YouTube is intentionally deferred and returns an unsupported/not-configured result. No provider website URL registration, SSSTik website flow, generic provider endpoint, scraping, or CAPTCHA automation is used.
+Each integration stores:
+- provider name, source, HTTPS endpoint and GET/POST method;
+- request URL placement, parameter name and static JSON parameters;
+- optional authentication header and Worker Secret environment-variable reference;
+- response paths for options, option ID, label, MIME type, file size and delivery URL;
+- accepted source hosts and delivery CDN hosts;
+- priority and enabled state.
 
-## Download flow
+Secret values are never stored in D1 or returned to the dashboard. Add provider credentials only as Cloudflare Worker Secrets using the exact environment-variable reference configured in the Admin Panel. The registry currently accepts TikTok integrations only. YouTube remains deferred.
 
-- `GET /health` — Worker health and mode.
-- `GET /v1/providers` — TikTok provider readiness and YouTube deferred status.
-- `POST /v1/jobs` — JSON `{"url":"https://www.tiktok.com/...","source":"tiktok"}`; calls the primary provider and then fallback when needed.
-- `GET /v1/jobs/:id` — job status and real format options.
-- `POST /v1/jobs/:id/select` — JSON `{"optionId":"..." }`; validates the selected option and produces a short-lived download URL.
-- `POST /v1/jobs/:id/cancel` — cancel a pending or awaiting-selection job.
-- Job records expire after 30 minutes. Provider download URLs are short-lived and are never accepted from public Android input.
+The Worker blocks non-HTTPS endpoints, IP-literal endpoints, localhost and local/internal hostnames, redirects, and untrusted delivery hosts. It never accepts a client-supplied delivery URL. Only public content that the user owns or is authorized to save should be processed.
 
-When Filebase secrets are present, selected media is copied to the private `veloza-media` bucket and a signed 10-minute download URL is returned. If Filebase credentials are absent, the Worker returns the provider's validated HTTPS URL with a short application expiry. Filebase keys remain Worker Secrets only.
+## Storage and automation
 
-## Other server configuration
+Filebase remains configured through:
+- bucket: `veloza-media`
+- endpoint: `https://s3.filebase.io`
+- region: `auto`
+- Worker Secrets: `FILEBASE_ACCESS_KEY`, `FILEBASE_SECRET_KEY`
 
-- `ADMIN_PASSWORD`: initial dashboard bootstrap password.
-- `TOKEN_SECRET`: independent HMAC signing secret, at least 32 characters.
-- `FILEBASE_ACCESS_KEY` and `FILEBASE_SECRET_KEY`: private Filebase storage credentials.
-- `GEMINI_API_KEY`: existing Gemini assistant configuration.
-- `DELIVERY_HOST_ALLOWLIST`: optional additional exact media hostnames; built-in validation permits Boxland and known TikTok CDN suffixes.
+Gemini configuration remains separate in `GEMINI_API_KEY` and optional `GEMINI_MODEL`. Admin tests call the configured Gemini API and Cloudflare Browser binding; no provider is hardcoded into the generic registry.
 
-## Test and live behavior
+## Required Worker secrets
 
-The deployed configuration uses `TEST_MODE=false`. No sample media is returned and no fake download is represented as a TikTok result. If both TikTok secrets are absent, job creation fails closed with `TIKTOK_PROVIDER_SECRETS_NOT_CONFIGURED`. Once one or both secrets are configured, the real API adapters are used. A provider's free-plan quota and availability remain subject to that provider's own account limits.
+- `ADMIN_PASSWORD` — initial dashboard bootstrap password.
+- `TOKEN_SECRET` — independent HMAC signing secret, at least 32 characters.
+- `VELOZA_APP_API_KEY` — optional Android API key used with `X-VELOZA-API-KEY`.
+- `FILEBASE_ACCESS_KEY`, `FILEBASE_SECRET_KEY` — Filebase credentials.
+- Provider-specific secret names — add each as a Worker Secret and reference the exact name in the provider record.
+- `GEMINI_API_KEY` — existing Gemini configuration.
+
+Never commit secret values or place them in the Android source code.
+
+## Database migration
+
+For an existing D1 database, apply migrations in order. Migration `0008_generic_provider_registry.sql` creates the generic provider registry and removes Boxland/TikUltra-only constraints from provider-attempt and download-history records without deleting their rows. For a new database, use the current `schema.sql`.
 
 ## Deployment
 
-Deploy from `backend/` with Wrangler. Apply the database schema/migrations before deployment. For an existing database that previously used provider website URLs, apply `migrations/0006_remove_legacy_provider_url_fields.sql` to remove obsolete URL configuration columns, then `migrations/0007_download_engine_records.sql` to create provider-attempt, job-error, and download-lifecycle records. Never edit the Android app or its `main` branch for backend deployment.
-
-## Authorization
-
-Only process public TikTok content that you own or have permission to save. Private posts, unavailable posts, or provider-rejected URLs will return an explicit error; the Worker does not bypass access controls.
+Deploy from `backend/` with Wrangler after CI succeeds and D1 migrations have been applied. The Worker remains `veloza-backend`; preserve the existing D1 binding and Filebase settings. Do not report a live provider success until an actual configured provider API test returns real options.
