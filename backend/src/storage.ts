@@ -53,6 +53,23 @@ export async function storeProviderMedia(env: Env, sourceUrl: string, jobId: str
   }
 }
 
+export async function uploadAdminFile(env: Env, file: File) {
+  if (!file || file.size <= 0 || file.size > MAX_MEDIA_BYTES) throw new Error("UPLOAD_SIZE_UNSUPPORTED");
+  const contentType = (file.type || "application/octet-stream").split(";")[0].trim().toLowerCase();
+  if (!(contentType.startsWith("video/") || contentType.startsWith("audio/") || contentType === "application/octet-stream")) {
+    throw new Error("UPLOAD_TYPE_NOT_ALLOWED");
+  }
+  const originalExt = file.name.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 8) || "";
+  const extension = originalExt || (contentType === "video/mp4" ? "mp4" : contentType === "audio/mpeg" ? "mp3" : "bin");
+  const key = `temporary/admin/${new Date().toISOString().slice(0,10)}/${crypto.randomUUID()}.${extension}`;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  await s3For(env).send(new PutObjectCommand({
+    Bucket: BUCKET, Key: key, Body: bytes, ContentLength: bytes.byteLength,
+    ContentType: contentType, CacheControl: "private, max-age=0, no-store"
+  }));
+  return { ok: true, key, size: bytes.byteLength, contentType };
+}
+
 export async function deleteStoredObject(env: Env, key: string) {
   if (!key.startsWith("temporary/") || key.includes("..")) return;
   await s3For(env).send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }));
