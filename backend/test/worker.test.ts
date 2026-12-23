@@ -63,29 +63,15 @@ class MemoryDB {
   }
 }
 function testEnv() {
-  return {DB:new MemoryDB(),ASSETS:{fetch:async()=>new Response("<html>VELOZA ADMIN</html>",{headers:{"content-type":"text/html"}})},TEST_MODE:"true",TEST_MEDIA_URL:"https://media.example.test/sample.mp4",
+  return {DB:new MemoryDB(),ASSETS:{fetch:async()=>new Response("<html>VELOZA ADMIN</html>",{headers:{"content-type":"text/html"}})},TEST_MODE:"false",
     ADMIN_PASSWORD:"temporary-bootstrap-password",TOKEN_SECRET:"unit-test-secret-with-at-least-32-characters"} as unknown as Env;
 }
 describe("VELOZA Worker test-mode job flow",()=>{
-  it("creates a TikTok test job, returns options, and delivers the configured sample",async()=>{
+  it("fails closed when no TikTok provider secrets are configured",async()=>{
     const env=testEnv();
-    const created=await worker.fetch(new Request("https://veloza.test/v1/jobs",{method:"POST",
-      headers:{"content-type":"application/json"},body:JSON.stringify({source:"tiktok",url:"https://www.tiktok.com/@demo/video/123"})}),env);
-    expect(created.status).toBe(201);
-    const data:any=await created.json();
-    expect(data.status).toBe("awaiting_selection");
-    expect(data.testMode).toBe(true);
-    expect(data.options.some((o:any)=>o.id==="test-sample-video")).toBe(true);
-    const selected=await worker.fetch(new Request("https://veloza.test/v1/jobs/"+data.jobId+"/select",{method:"POST",
-      headers:{"content-type":"application/json"},body:JSON.stringify({optionId:"test-sample-video"})}),env);
-    expect(selected.status).toBe(200);
-    const delivery:any=await selected.json();
-    expect(delivery.status).toBe("ready");
-    expect(delivery.downloadUrl).toBe("https://media.example.test/sample.mp4");
-    const status=await worker.fetch(new Request("https://veloza.test/v1/jobs/"+data.jobId),env);
-    const state:any=await status.json();
-    expect(state.status).toBe("ready");
-    expect(state.selectedOptionId).toBe("test-sample-video");
+    const response=await worker.fetch(new Request("https://veloza.test/v1/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({source:"tiktok",url:"https://www.tiktok.com/@demo/video/123"})}),env);
+    expect(response.status).toBe(502);
+    expect((await response.json() as any).error).toBe("TIKTOK_PROVIDER_SECRETS_NOT_CONFIGURED");
   });
   it("cancels a pending job",async()=>{
     const env=testEnv();
@@ -96,16 +82,11 @@ describe("VELOZA Worker test-mode job flow",()=>{
     const state=await worker.fetch(new Request("https://veloza.test/v1/jobs/"+data.jobId),env);
     expect((await state.json() as any).status).toBe("cancelled");
   });
-  it("fails closed when no test media URL is configured",async()=>{
+  it("does not create simulated media in live mode",async()=>{
     const env=testEnv();
-    delete (env as any).TEST_MEDIA_URL;
-    const created=await worker.fetch(new Request("https://veloza.test/v1/jobs",{method:"POST",
-      headers:{"content-type":"application/json"},body:JSON.stringify({source:"tiktok",url:"https://www.tiktok.com/@demo/video/789"})}),env);
-    const data:any=await created.json();
-    const selected=await worker.fetch(new Request("https://veloza.test/v1/jobs/"+data.jobId+"/select",{method:"POST",
-      headers:{"content-type":"application/json"},body:JSON.stringify({optionId:"test-sample-video"})}),env);
-    expect(selected.status).toBe(502);
-    expect((await selected.json() as any).error).toBe("TEST_MEDIA_URL_NOT_CONFIGURED");
+    const response=await worker.fetch(new Request("https://veloza.test/v1/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({source:"tiktok",url:"https://www.tiktok.com/@demo/video/789"})}),env);
+    expect(response.status).toBe(502);
+    expect((await response.json() as any).error).toBe("TIKTOK_PROVIDER_SECRETS_NOT_CONFIGURED");
   });
   it("creates a YouTube test job and rejects unknown provider IDs",async()=>{
     const env=testEnv();
@@ -151,20 +132,16 @@ describe("VELOZA Worker test-mode job flow",()=>{
     const session:any=await login.json();const headers={"content-type":"application/json",authorization:"Bearer "+session.token};
     const bad=await worker.fetch(new Request("https://veloza.test/admin/providers/tiktok",{method:"PUT",headers,body:JSON.stringify({enabled:"yes"})}),env);
     expect(bad.status).toBe(400);
-    const testModeWrite=await worker.fetch(new Request("https://veloza.test/admin/providers/tiktok",{method:"PUT",headers,body:JSON.stringify({enabled:true,endpoint:"https://api.example.com",authorizationNote:"authorized"})}),env);
-    expect(testModeWrite.status).toBe(200);expect((await testModeWrite.json() as any).enabled).toBe(true);
+    const removed=await worker.fetch(new Request("https://veloza.test/admin/providers/tiktok",{method:"PUT",headers,body:JSON.stringify({enabled:true,endpoint:"https://api.example.com",authorizationNote:"authorized"})}),env);
+    expect(removed.status).toBe(410);
   });
-  it("adds an arbitrary provider through the authenticated admin route and exposes it to job creation",async()=>{
+  it("rejects the removed provider website URL configuration route",async()=>{
     const env=testEnv();
     const login=await worker.fetch(new Request("https://veloza.test/admin/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:"temporary-bootstrap-password"})}),env);
-    const session:any=await login.json();const headers={"content-type":"application/json",authorization:"Bearer "+session.token};
-    const added=await worker.fetch(new Request("https://veloza.test/admin/providers",{method:"POST",headers,body:JSON.stringify({websiteUrl:"https://ssstik.io/"})}),env);
-    expect(added.status).toBe(201);
-    const addedData:any=await added.json();expect(addedData.source).toBe("ssstik-io");expect(addedData.displayName).toBe("ssstik.io");expect(addedData.processingReady).toBe(false);
-    const listed=await worker.fetch(new Request("https://veloza.test/v1/providers"),env);
-    expect((await listed.json() as any).providers.some((p:any)=>p.source==="ssstik-io")).toBe(true);
-    const job=await worker.fetch(new Request("https://veloza.test/v1/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({source:"ssstik-io",url:"https://www.instagram.com/reel/example/"})}),env);
-    expect(job.status).toBe(201);
+    const session:any=await login.json();
+    const response=await worker.fetch(new Request("https://veloza.test/admin/providers",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+session.token},body:JSON.stringify({websiteUrl:"https://ssstik.io/"})}),env);
+    expect(response.status).toBe(410);
+    expect((await response.json() as any).error).toBe("LEGACY_PROVIDER_URL_CONFIGURATION_REMOVED");
   });
   it("rate-limits repeated incorrect administrator passwords",async()=>{
     const env=testEnv();
