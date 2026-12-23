@@ -52,7 +52,7 @@ Never commit secret values or place them in the Android source code.
 
 ## Database migration
 
-For an existing D1 database, apply migrations in order. Migration `0008_generic_provider_registry.sql` creates the generic provider registry and removes Boxland/TikUltra-only constraints from provider-attempt and download-history records without deleting their rows. For a new database, use the current `schema.sql`.
+For an existing D1 database, apply migrations in order. Migration `0008_generic_provider_registry.sql` creates the generic provider registry and removes legacy provider-only constraints from provider-attempt and download-history records without deleting their rows. Migration `0009_automation_execution_history.sql` adds scheduled-task execution history. For a new database, use the current `schema.sql`.
 
 ## Deployment
 
