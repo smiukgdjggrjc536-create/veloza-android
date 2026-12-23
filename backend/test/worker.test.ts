@@ -78,7 +78,7 @@ describe("VELOZA Worker live provider and job flow",()=>{
     (env.DB as any).jobs.set(id,{id,source:"tiktok",status:"awaiting_selection",expires_at:new Date(Date.now()+60000).toISOString()});
     const cancelled=await worker.fetch(new Request("https://veloza.test/v1/jobs/"+id+"/cancel",{method:"POST"}),env);
     expect(cancelled.status).toBe(200);expect((await cancelled.json() as any).status).toBe("cancelled");
-    const state=await worker.fetch(new Request("https://veloza.test/v1/jobs/"+data.jobId),env);
+    const state=await worker.fetch(new Request("https://veloza.test/v1/jobs/"+id),env);
     expect((await state.json() as any).status).toBe("cancelled");
   });
   it("does not create simulated media in live mode",async()=>{
