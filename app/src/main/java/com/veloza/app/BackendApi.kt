@@ -1,5 +1,13 @@
 package com.veloza.app
 
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -25,7 +33,7 @@ object BackendApi {
             ?: DEFAULT_BASE_URL
         configuredApiKey = context.applicationContext
             .getSharedPreferences("veloza_engine_connection", android.content.Context.MODE_PRIVATE)
-            .getString("api_key", "")?.trim().orEmpty()
+            .let { loadApiKey(context.applicationContext) }
     }
 
     fun setBaseUrl(context: android.content.Context, rawUrl: String) {
@@ -42,10 +50,53 @@ object BackendApi {
     fun setApiKey(context: android.content.Context, rawKey: String) {
         val key = rawKey.trim()
         require(key.isEmpty() || key.length in 16..256) { "Enter a valid API key or leave it blank." }
-        context.applicationContext.getSharedPreferences("veloza_engine_connection", android.content.Context.MODE_PRIVATE)
-            .edit().putString("api_key", key).apply()
+        storeApiKey(context.applicationContext, key)
         configuredApiKey = key
     }
+
+    private const val API_KEY_ALIAS = "VELOZA_BACKEND_API_KEY_V1"
+
+    private fun getOrCreateApiKeySecret(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(API_KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(
+                API_KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setRandomizedEncryptionRequired(true)
+                .build()
+        )
+        return generator.generateKey()
+    }
+
+    private fun storeApiKey(context: android.content.Context, key: String) {
+        val prefs = context.getSharedPreferences("veloza_engine_connection", android.content.Context.MODE_PRIVATE)
+        if (key.isBlank()) {
+            prefs.edit().remove("api_key_cipher").remove("api_key_iv").apply()
+            return
+        }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateApiKeySecret())
+        val encrypted = cipher.doFinal(key.toByteArray(Charsets.UTF_8))
+        prefs.edit()
+            .putString("api_key_cipher", Base64.encodeToString(encrypted, Base64.NO_WRAP))
+            .putString("api_key_iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+            .apply()
+    }
+
+    private fun loadApiKey(context: android.content.Context): String = runCatching {
+        val prefs = context.getSharedPreferences("veloza_engine_connection", android.content.Context.MODE_PRIVATE)
+        val encrypted = prefs.getString("api_key_cipher", null) ?: return ""
+        val iv = prefs.getString("api_key_iv", null) ?: return ""
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val secret = store.getKey(API_KEY_ALIAS, null) as? SecretKey ?: return ""
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, secret, GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
+        String(cipher.doFinal(Base64.decode(encrypted, Base64.NO_WRAP)), Charsets.UTF_8)
+    }.getOrDefault("")
 
     fun apiKey(): String = configuredApiKey
 
