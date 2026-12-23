@@ -102,12 +102,6 @@ private fun CapturePopup(
     var backendJob by remember { mutableStateOf<BackendJob?>(null) }
     var loading by remember { mutableStateOf(false) }
     val resolution = remember(url) { if (url.isBlank()) null else SourceResolver().resolve(url) }
-    val knownBackendSource = when (resolution?.providerName) {
-        "TikTok" -> "tiktok"
-        "YouTube" -> "youtube"
-        else -> null
-    }
-
     suspend fun loadBackendOptions(rawUrl: String) {
         val cleanUrl = rawUrl.trim()
         val sourceName = SourceResolver().resolve(cleanUrl).providerName
