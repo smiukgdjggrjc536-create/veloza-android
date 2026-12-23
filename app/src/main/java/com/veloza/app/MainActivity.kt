@@ -48,6 +48,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
+        BackendApi.initialize(applicationContext)
         consumeIntent(intent)
         setContent {
             VelozaTheme {
