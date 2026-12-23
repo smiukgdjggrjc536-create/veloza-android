@@ -150,7 +150,12 @@ async function publicRoutes(req:Request,env:Env,url:URL) {
       await env.DB.prepare("INSERT INTO jobs(id,source,input_url,status,provider_job_id,options_json,created_at,updated_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?)")
         .bind(jobId,source,input,"awaiting_selection",resolved.providerJobId,JSON.stringify(resolved.options),created,created,expires).run();
       return json({jobId,status:"awaiting_selection",options:resolved.options,testMode:resolved.testMode},201);
-    } catch(e) { return json({error:e instanceof Error?e.message:"PROVIDER_ERROR"},502); }
+    } catch(e) {
+      const errorCode=e instanceof Error?e.message:"PROVIDER_ERROR";
+      await env.DB.prepare("INSERT INTO jobs(id,source,input_url,status,created_at,updated_at,expires_at,error_code) VALUES(?,?,?,?,?,?,?,?)")
+        .bind(jobId,source,input,"failed",created,now(),expires,errorCode).run();
+      return json({jobId,status:"failed",errorCode,error:errorCode},502);
+    }
   }
   const parts=url.pathname.split("/");
   if(parts.length===5&&parts[1]==="v1"&&parts[2]==="jobs"&&parts[4]==="cancel"&&req.method==="POST") {
