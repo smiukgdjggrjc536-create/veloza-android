@@ -12,7 +12,30 @@ data class BackendOption(val id: String, val label: String, val mimeType: String
 data class BackendJob(val jobId: String, val status: String, val options: List<BackendOption>, val errorCode: String?)
 
 object BackendApi {
-    const val BASE_URL = "https://veloza-backend.manikmia13151555.workers.dev"
+    const val DEFAULT_BASE_URL = "https://veloza-backend.manikmia13151555.workers.dev"
+    @Volatile private var configuredBaseUrl: String = DEFAULT_BASE_URL
+
+    fun initialize(context: android.content.Context) {
+        configuredBaseUrl = context.applicationContext
+            .getSharedPreferences("veloza_engine_connection", android.content.Context.MODE_PRIVATE)
+            .getString("server_base_url", DEFAULT_BASE_URL)
+            ?.trim()?.trimEnd('/')
+            ?.takeIf { runCatching { URI(it).scheme == "https" && !URI(it).host.isNullOrBlank() }.getOrDefault(false) }
+            ?: DEFAULT_BASE_URL
+    }
+
+    fun setBaseUrl(context: android.content.Context, rawUrl: String) {
+        val normalized = rawUrl.trim().trimEnd('/')
+        val parsed = URI(normalized)
+        require(parsed.scheme == "https" && !parsed.host.isNullOrBlank() && parsed.userInfo == null) {
+            "একটি বৈধ HTTPS server URL দিন।"
+        }
+        context.applicationContext.getSharedPreferences("veloza_engine_connection", android.content.Context.MODE_PRIVATE)
+            .edit().putString("server_base_url", normalized).apply()
+        configuredBaseUrl = normalized
+    }
+
+    fun baseUrl(): String = configuredBaseUrl
 
     suspend fun findProviderSource(videoUrl: String): String? = withContext(Dispatchers.IO) {
         val host = runCatching { URI(videoUrl).host?.lowercase() }.getOrNull()
@@ -52,7 +75,7 @@ object BackendApi {
     }
 
     private fun request(path: String, method: String, body: JSONObject?): JSONObject {
-        val connection = (URL(BASE_URL + path).openConnection() as HttpURLConnection).apply {
+        val connection = (URL(configuredBaseUrl + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 12000
             readTimeout = 15000
