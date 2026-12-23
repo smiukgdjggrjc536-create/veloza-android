@@ -2,7 +2,8 @@ import type { Env, Source } from "./types";
 import { json, now, makeId, makeToken, validToken, readJson, validSourceUrl, isTestMode, hashAdminPassword, verifyAdminPassword } from "./security";
 import { resolveJob, selectOption } from "./providers";
 import { checkFilebase, deleteStoredObject, listTemporaryObjects, createAdminDownloadUrl } from "./storage";
-import { testGemini, testBrowser, adapterCatalog } from "./automation";
+import { testGemini, testBrowser } from "./automation";
+import { providerAdminRoutes } from "./provider-admin";
 const sourceOk=(s:string):s is Source=>/^[a-z0-9][a-z0-9_-]{1,39}$/.test(s);
 async function recordAdminLoginFailure(env:Env,ipHash:string){
   const timestamp=Date.now();
@@ -54,6 +55,8 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
   }
   if(url.pathname==="/admin/logout"&&req.method==="POST") { const response=json({ok:true}); response.headers.append("set-cookie","veloza_admin_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict"); return response; }
   if(!await validToken(env,req)) return json({error:"UNAUTHORIZED"},401);
+  const providerAdminResponse=await providerAdminRoutes(req,env,url);
+  if(providerAdminResponse)return providerAdminResponse;
   if(url.pathname==="/admin/session"&&req.method==="GET") return json({ok:true,authenticated:true});
   if(url.pathname==="/admin/automation"&&req.method==="GET") return json({gemini:{configured:!!env.GEMINI_API_KEY,model:env.GEMINI_MODEL||"gemini-3.5-flash-lite"},browser:{configured:!!env.BROWSER,engine:"Cloudflare Browser Run / Playwright"},adapters:adapterCatalog});
   if(url.pathname==="/admin/automation/gemini-test"&&req.method==="POST") {
@@ -109,18 +112,15 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
     return json({totals,total:Object.values(totals).reduce((a,b)=>a+b,0),recent:recent.results||[]});
   }
   if(url.pathname==="/admin/config"&&req.method==="GET") {
+    const rows=await env.DB.prepare("SELECT id,name,source,priority,enabled,secret_env_name FROM provider_integrations ORDER BY source,priority").all<any>();
+    const integrations=rows.results||[];
     return json({
       testMode:isTestMode(env),
       providers:{
-        tiktok:{
-          displayName:"TikTok",
-          enabled:!isTestMode(env)&&!!(env.BOXLAND_API_KEY||env.TIKULTRA_API_KEY),
-          strategy:"Boxland primary → TikUltra fallback",
-          boxland:{configured:!!env.BOXLAND_API_KEY,secretName:"BOXLAND_API_KEY",endpoint:"https://boxland.app/api/v1/video/info"},
-          tikultra:{configured:!!env.TIKULTRA_API_KEY,secretName:"TIKULTRA_API_KEY",endpoint:"https://api.tikultra.com/v1/video/no-watermark"}
-        },
+        tiktok:{displayName:"TikTok",enabled:!isTestMode(env)&&integrations.some(p=>p.source==="tiktok"&&p.enabled===1),count:integrations.filter(p=>p.source==="tiktok").length},
         youtube:{displayName:"YouTube",enabled:false,status:"DEFERRED"}
       },
+      integrations:integrations.map(p=>({id:p.id,name:p.name,source:p.source,priority:p.priority,enabled:!!p.enabled,secretConfigured:!!(p.secret_env_name&&env[p.secret_env_name])})),
       storage:{filebaseConfigured:!!(env.FILEBASE_ACCESS_KEY&&env.FILEBASE_SECRET_KEY),bucket:"veloza-media"}
     });
   }
@@ -129,14 +129,25 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
 }
 async function publicRoutes(req:Request,env:Env,url:URL) {
   if(url.pathname==="/health") return json({ok:true,service:"veloza-backend",mode:isTestMode(env)?"test":"live",time:now()});
+  if(url.pathname.startsWith("/v1/")&&env.VELOZA_APP_API_KEY){
+    const supplied=req.headers.get("X-VELOZA-API-KEY")||"";
+    const expected=env.VELOZA_APP_API_KEY;
+    let diff=supplied.length^expected.length;
+    const n=Math.max(supplied.length,expected.length);
+    for(let i=0;i<n;i++)diff|=(supplied.charCodeAt(i)||0)^(expected.charCodeAt(i)||0);
+    if(diff!==0)return json({error:"INVALID_APP_API_KEY"},401);
+  }
   if(url.pathname==="/v1/providers"&&req.method==="GET") {
-    return json({mode:isTestMode(env)?"test":"live",providers:[
-      {source:"tiktok",name:"TikTok",urlHosts:"tiktok.com,vm.tiktok.com,vt.tiktok.com",enabled:!isTestMode(env)&&!!(env.BOXLAND_API_KEY||env.TIKULTRA_API_KEY),providers:[
-        {id:"boxland",configured:!!env.BOXLAND_API_KEY,role:"primary"},
-        {id:"tikultra",configured:!!env.TIKULTRA_API_KEY,role:"fallback"}
-      ]},
-      {source:"youtube",name:"YouTube",urlHosts:"youtube.com,youtu.be,m.youtube.com",enabled:false,status:"DEFERRED"}
-    ]});
+    const rows=await env.DB.prepare("SELECT source,url_hosts_json FROM provider_integrations WHERE enabled=1 ORDER BY priority").all<any>();
+    const grouped=new Map<string,Set<string>>();
+    for(const row of rows.results||[]){
+      const hosts=JSON.parse(row.url_hosts_json||"[]");
+      if(!grouped.has(row.source))grouped.set(row.source,new Set());
+      for(const host of hosts)grouped.get(row.source)!.add(String(host).toLowerCase());
+    }
+    const providers=[...grouped.entries()].map(([source,hosts])=>({source,name:source==="tiktok"?"TikTok":source,urlHosts:[...hosts].join(","),enabled:!isTestMode(env)}));
+    providers.push({source:"youtube",name:"YouTube",urlHosts:"youtube.com,youtu.be,m.youtube.com",enabled:false});
+    return json({mode:isTestMode(env)?"test":"live",providers});
   }
   if(url.pathname==="/v1/jobs"&&req.method==="POST") {
     const body=await readJson(req),source=String(body.source||""),input=String(body.url||"");
@@ -239,7 +250,7 @@ export default { async scheduled(_event:ScheduledEvent,env:Env,ctx:ExecutionCont
       res=await env.ASSETS.fetch(new Request(assetUrl,req));
     } else res=await publicRoutes(req,env,url);
     const headers=new Headers(res.headers);
-    headers.set("access-control-allow-origin","*");headers.set("access-control-allow-methods","GET,POST,PUT,DELETE,OPTIONS");headers.set("access-control-allow-headers","content-type,authorization");
+    headers.set("access-control-allow-origin","*");headers.set("access-control-allow-methods","GET,POST,PUT,DELETE,OPTIONS");headers.set("access-control-allow-headers","content-type,authorization,x-veloza-api-key");
     headers.set("x-content-type-options","nosniff");headers.set("referrer-policy","no-referrer");headers.set("x-frame-options","DENY");
     if(url.pathname==="/"||url.pathname==="/admin"||url.pathname==="/admin/"){
       headers.set("cache-control","no-store");
