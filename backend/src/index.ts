@@ -47,9 +47,14 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
     await env.DB.prepare("DELETE FROM admin_login_attempts WHERE ip_hash=?").bind(ipKey).run();
     const credential=await env.DB.prepare("SELECT updated_at FROM admin_credentials WHERE id=1").first<any>();
     if(!credential?.updated_at)return json({error:"ADMIN_CREDENTIAL_NOT_FOUND"},503);
-    const token=await makeToken(env,credential.updated_at);\n    const response=json({ok:true,token});\n    response.headers.append("set-cookie",`veloza_admin_session=${token}; Path=/; Max-Age=14400; HttpOnly; Secure; SameSite=Strict`);\n    return response;
+    const token=await makeToken(env,credential.updated_at);
+    const response=json({ok:true,token});
+    response.headers.append("set-cookie",`veloza_admin_session=${token}; Path=/; Max-Age=14400; HttpOnly; Secure; SameSite=Strict`);
+    return response;
   }
-  if(url.pathname==="/admin/logout"&&req.method==="POST") { const response=json({ok:true}); response.headers.append("set-cookie","veloza_admin_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict"); return response; }\n  if(!await validToken(env,req)) return json({error:"UNAUTHORIZED"},401);\n  if(url.pathname==="/admin/session"&&req.method==="GET") return json({ok:true,authenticated:true});
+  if(url.pathname==="/admin/logout"&&req.method==="POST") { const response=json({ok:true}); response.headers.append("set-cookie","veloza_admin_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict"); return response; }
+  if(!await validToken(env,req)) return json({error:"UNAUTHORIZED"},401);
+  if(url.pathname==="/admin/session"&&req.method==="GET") return json({ok:true,authenticated:true});
   if(url.pathname==="/admin/automation"&&req.method==="GET") return json({gemini:{configured:!!env.GEMINI_API_KEY,model:env.GEMINI_MODEL||"gemini-3.5-flash-lite"},browser:{configured:!!env.BROWSER,engine:"Cloudflare Browser Run / Playwright"},adapters:adapterCatalog});
   if(url.pathname==="/admin/automation/gemini-test"&&req.method==="POST") {
     try { return json(await testGemini(env)); } catch(e) { return json({ok:false,error:e instanceof Error?e.message:"GEMINI_TEST_FAILED"},502); }
