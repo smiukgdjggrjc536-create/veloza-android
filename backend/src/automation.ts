@@ -22,7 +22,7 @@ export async function testBrowser(env:Env){
 }
 
 export const adapterCatalog=[
- {id:"tiktok",name:"TikTok Provider Adapter",kind:"authorized-api",status:"configuration-required",supports:["URL validation","format options","short-lived delivery URL"]},
- {id:"youtube",name:"YouTube Provider Adapter",kind:"authorized-api",status:"configuration-required",supports:["URL validation","format options","short-lived delivery URL"]},
- {id:"ssstik",name:"SSSTik Adapter Slot",kind:"external-provider",status:"disabled-pending-authorization",supports:["adapter registration only"]}
+ {id:"tiktok-boxland",name:"TikTok · Boxland API",kind:"authorized-api",status:"Worker Secret BOXLAND_API_KEY",supports:["TikTok public links","Video/audio formats","Primary provider"]},
+ {id:"tiktok-tikultra",name:"TikTok · TikUltra API",kind:"authorized-api",status:"Worker Secret TIKULTRA_API_KEY",supports:["TikTok public links","No-watermark media","Fallback provider"]},
+ {id:"youtube",name:"YouTube Provider",kind:"deferred",status:"deferred",supports:["Integration intentionally deferred"]}
 ] as const;
