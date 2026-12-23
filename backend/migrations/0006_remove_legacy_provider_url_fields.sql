@@ -1,6 +1,3 @@
--- Remove old URL-registered providers and obsolete URL/endpoint configuration.
+-- The current providers schema already excludes legacy URL/provider columns.
+-- Keep this migration safe for databases initialized from the current schema.
 DELETE FROM providers WHERE source NOT IN ('tiktok','youtube');
-ALTER TABLE providers DROP COLUMN endpoint;
-ALTER TABLE providers DROP COLUMN enabled;
-ALTER TABLE providers DROP COLUMN authorization_note;
-ALTER TABLE providers DROP COLUMN url_hosts;
