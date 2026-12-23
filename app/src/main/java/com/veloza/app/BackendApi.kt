@@ -40,7 +40,7 @@ object BackendApi {
     suspend fun selectOption(jobId: String, optionId: String): String = withContext(Dispatchers.IO) {
         val result = request("/v1/jobs/$jobId/select", "POST", JSONObject().put("optionId", optionId))
         result.optString("downloadUrl").takeIf { it.startsWith("https://") }
-            ?: throw IllegalStateException("সার্ভার নিরাপদ download link দেয়নি।")
+            ?: throw IllegalStateException("The server did not return a secure download link.")
     }
 
     suspend fun getJob(jobId: String): BackendJob = withContext(Dispatchers.IO) {
@@ -71,7 +71,7 @@ object BackendApi {
             val responseText = (if (code in 200..299) connection.inputStream else connection.errorStream)
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
             val json = runCatching { JSONObject(responseText) }
-                .getOrElse { throw IllegalStateException("সার্ভার থেকে সঠিক response পাওয়া যায়নি।") }
+                .getOrElse { throw IllegalStateException("The server returned an invalid response.") }
             if (code !in 200..299) {
                 throw IllegalStateException(json.optString("error").ifBlank { "HTTP_$code" })
             }
