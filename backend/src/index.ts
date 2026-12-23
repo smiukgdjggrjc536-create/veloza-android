@@ -4,7 +4,6 @@ import { resolveJob, selectOption } from "./providers";
 import { checkFilebase, deleteStoredObject, listTemporaryObjects, createAdminDownloadUrl } from "./storage";
 import { testGemini, testBrowser } from "./automation";
 import { providerAdminRoutes } from "./provider-admin";
-import { providerAdminRoutes } from "./provider-admin";
 const sourceOk=(s:string):s is Source=>/^[a-z0-9][a-z0-9_-]{1,39}$/.test(s);
 async function recordAdminLoginFailure(env:Env,ipHash:string){
   const timestamp=Date.now();
@@ -60,8 +59,6 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
     const assetUrl=new URL("/provider-manager.html",req.url);
     return env.ASSETS.fetch(new Request(assetUrl,req));
   }
-  const providerAdminResponse=await providerAdminRoutes(req,env,url);
-  if(providerAdminResponse)return providerAdminResponse;
   const providerAdminResponse=await providerAdminRoutes(req,env,url);
   if(providerAdminResponse)return providerAdminResponse;
   if(url.pathname==="/admin/session"&&req.method==="GET") return json({ok:true,authenticated:true});
