@@ -21,8 +21,4 @@ export async function testBrowser(env:Env){
  return await runBrowserSmokeTest(env.BROWSER);
 }
 
-export const adapterCatalog=[
- {id:"tiktok-boxland",name:"TikTok · Boxland API",kind:"authorized-api",status:"Worker Secret BOXLAND_API_KEY",supports:["TikTok public links","Video/audio formats","Primary provider"]},
- {id:"tiktok-tikultra",name:"TikTok · TikUltra API",kind:"authorized-api",status:"Worker Secret TIKULTRA_API_KEY",supports:["TikTok public links","No-watermark media","Fallback provider"]},
- {id:"youtube",name:"YouTube Provider",kind:"deferred",status:"deferred",supports:["Integration intentionally deferred"]}
-] as const;
+export const adapterCatalog=[] as const;
