@@ -1,110 +1,110 @@
 import type { Env, ProviderOption, Source } from "./types";
-import { isTestMode, validDeliveryUrl } from "./security";
+import { isTestMode } from "./security";
 import { storeProviderMedia } from "./storage";
 
-type ResolvedLink = { id: string; url: string; mimeType: string };
-type ProviderResolution = {
-  provider: "boxland" | "tikultra";
-  links: ResolvedLink[];
+type ProviderRow = {
+ id:string;name:string;source:string;endpoint:string;method:"GET"|"POST";request_json:string;
+ auth_header_name:string|null;secret_env_name:string|null;options_path:string;id_path:string;
+ label_path:string;mime_type_path:string;size_path:string|null;download_url_path:string;
+ url_hosts_json:string;download_hosts_json:string;priority:number;enabled:number;
 };
+type LinkState={id:string;url:string;mimeType:string};
+type JobState={providerId:string;providerName:string;links:LinkState[];downloadHosts:string[]};
 
-const timeout = (ms: number) => AbortSignal.timeout(ms);
-async function recordAttempt(env: Env, jobId: string, provider: string, started: number, outcome: "success" | "failure", errorCode: string | null = null) {
-  if (!env.DB) return;
-  try { await env.DB.prepare("INSERT INTO provider_attempts(id,job_id,provider,outcome,error_code,started_at,finished_at,duration_ms) VALUES(?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),jobId,provider,outcome,errorCode,new Date(started).toISOString(),new Date().toISOString(),Math.max(0,Date.now()-started)).run(); } catch { /* provider result must not fail because telemetry is unavailable */ }
+const pathValue=(value:any,path:string):any=>{
+ if(!path||path==="$")return value;
+ return path.replace(/^\$\.?/,"").split(".").filter(Boolean).reduce((v,k)=>v==null?undefined:/^\d+$/.test(k)?v[Number(k)]:v[k],value);
+};
+const safeHosts=(raw:string)=>{try{const a=JSON.parse(raw);return Array.isArray(a)?a.filter((x):x is string=>typeof x==="string").map(x=>x.toLowerCase()):[]}catch{return []}};
+const hostAllowed=(raw:string,hosts:string[])=>{
+ let u:URL;try{u=new URL(raw)}catch{return false}
+ if(u.protocol!=="https:"||u.username||u.password||u.href.length>4096)return false;
+ const host=u.hostname.toLowerCase();
+ if(/^[0-9.]+$/.test(host)||host.includes(":")||host==="localhost"||host.endsWith(".localhost")||host.endsWith(".local")||host.endsWith(".internal"))return false;
+ return hosts.some(root=>host===root||host.endsWith("."+root));
+};
+const secretValue=(env:Env,name:string|null)=>name?env[name] as string|undefined:undefined;
+
+async function recordAttempt(env:Env,jobId:string,provider:string,started:number,outcome:"success"|"failure",errorCode:string|null=null){
+ try{await env.DB.prepare("INSERT INTO provider_attempts(id,job_id,provider,outcome,error_code,started_at,finished_at,duration_ms) VALUES(?,?,?,?,?,?,?,?)")
+ .bind(crypto.randomUUID(),jobId,provider,outcome,errorCode,new Date(started).toISOString(),new Date().toISOString(),Math.max(0,Date.now()-started)).run()}catch{}
 }
-const safeUrl = (value: unknown, env: Env): value is string =>
-  typeof value === "string" && value.length <= 4096 && validDeliveryUrl(value, env);
-
-async function boxlandResolve(env: Env, inputUrl: string): Promise<{ options: ProviderOption[]; state: ProviderResolution }> {
-  if (!env.BOXLAND_API_KEY) throw new Error("BOXLAND_NOT_CONFIGURED");
-  const endpoint = new URL("https://boxland.app/api/v1/video/info");
-  endpoint.searchParams.set("url", inputUrl);
-  const response = await fetch(endpoint, {
-    method: "GET", redirect: "manual", signal: timeout(25000),
-    headers: { "X-API-Key": env.BOXLAND_API_KEY, accept: "application/json" }
-  });
-  const data: any = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(response.status === 429 ? "BOXLAND_RATE_LIMITED" : response.status === 401 ? "BOXLAND_INVALID_API_KEY" : "BOXLAND_REQUEST_FAILED");
-  if (data?.type === "photos") throw new Error("TIKTOK_PHOTO_POST_NOT_SUPPORTED_YET");
-  if (!Array.isArray(data?.formats)) throw new Error("BOXLAND_INVALID_RESPONSE");
-  const links: ResolvedLink[] = [];
-  const options: ProviderOption[] = [];
-  for (const [index, item] of data.formats.slice(0, 20).entries()) {
-    const url = item?.download_url;
-    if (!safeUrl(url, env)) continue;
-    const ext = typeof item.ext === "string" ? item.ext.toLowerCase() : "mp4";
-    const kind = item.kind === "audio" ? "audio" : "video";
-    const mimeType = kind === "audio" ? (ext === "mp3" ? "audio/mpeg" : "audio/mp4") : (ext === "webm" ? "video/webm" : "video/mp4");
-    const id = "boxland-" + (typeof item.id === "string" ? item.id.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 60) : index);
-    const label = [typeof item.label === "string" ? item.label.slice(0, 80) : "Download", ext.toUpperCase()].join(" · ");
-    links.push({ id, url, mimeType });
-    options.push({ id, label, mimeType, estimatedBytes: Number.isSafeInteger(item.size) && item.size >= 0 ? item.size : null });
-  }
-  if (!options.length) throw new Error("BOXLAND_NO_VALID_FORMATS");
-  return { options, state: { provider: "boxland", links } };
+async function requestProvider(env:Env,p:ProviderRow,inputUrl:string){
+ const cfg=JSON.parse(p.request_json||"{}") as {urlLocation?:"query"|"body";urlParameter?:string;staticParams?:Record<string,unknown>};
+ const url=new URL(p.endpoint);
+ const params={...(cfg.staticParams||{})};
+ const body:any={...params};
+ const urlParameter=typeof cfg.urlParameter==="string"&&/^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$/.test(cfg.urlParameter)?cfg.urlParameter:"url";
+ if(p.method==="GET"||(cfg.urlLocation||"query")==="query")url.searchParams.set(urlParameter,inputUrl);
+ else body[urlParameter]=inputUrl;
+ const headers:Record<string,string>={accept:"application/json"};
+ const secret=secretValue(env,p.secret_env_name);
+ if(p.secret_env_name&&!secret)throw new Error("PROVIDER_SECRET_NOT_CONFIGURED");
+ if(p.auth_header_name&&secret)headers[p.auth_header_name]=secret;
+ const response=await fetch(url,{method:p.method,headers,redirect:"manual",signal:AbortSignal.timeout(20000),
+ ...(p.method==="POST"?{body:JSON.stringify(body),"headers":{...headers,"content-type":"application/json"}}:{})});
+ if(response.status>=300&&response.status<400)throw new Error("PROVIDER_REDIRECT_BLOCKED");
+ if(!response.ok)throw new Error(response.status===429?"PROVIDER_RATE_LIMITED":response.status===401||response.status===403?"PROVIDER_AUTH_FAILED":"PROVIDER_HTTP_"+response.status);
+ const data=await response.json().catch(()=>{throw new Error("PROVIDER_INVALID_JSON")});
+ const raw=pathValue(data,p.options_path);
+ const items=Array.isArray(raw)?raw:raw&&typeof raw==="object"?[raw]:[];
+ const downloadHosts=safeHosts(p.download_hosts_json);
+ const urlHosts=safeHosts(p.url_hosts_json);
+ const options:ProviderOption[]=[];const links:LinkState[]=[];
+ for(const [i,item] of items.slice(0,30).entries()){
+  const link=pathValue(item,p.download_url_path);
+  if(typeof link!=="string"||!hostAllowed(link,downloadHosts))continue;
+  const rawId=pathValue(item,p.id_path),rawLabel=pathValue(item,p.label_path),rawMime=pathValue(item,p.mime_type_path),rawSize=p.size_path?pathValue(item,p.size_path):null;
+  const id=String(rawId??i).replace(/[^a-zA-Z0-9_-]/g,"").slice(0,80)||String(i);
+  const label=String(rawLabel??"Download").slice(0,100);
+  const mimeType=String(rawMime??"application/octet-stream").slice(0,100);
+  const estimatedBytes=Number.isSafeInteger(Number(rawSize))&&Number(rawSize)>=0?Number(rawSize):null;
+  if(!/^(video|audio)\//.test(mimeType)&&mimeType!=="application/octet-stream")continue;
+  const optionId=p.id+"_"+id;
+  options.push({id:optionId,label,mimeType,estimatedBytes});
+  links.push({id:optionId,url:link,mimeType});
+ }
+ if(!options.length)throw new Error("PROVIDER_NO_VALID_OPTIONS");
+ return {options,state:{providerId:p.id,providerName:p.name,links,downloadHosts}};
 }
-
-async function tikultraResolve(env: Env, inputUrl: string): Promise<{ options: ProviderOption[]; state: ProviderResolution }> {
-  if (!env.TIKULTRA_API_KEY) throw new Error("TIKULTRA_NOT_CONFIGURED");
-  const endpoint = new URL("https://api.tikultra.com/v1/video/no-watermark");
-  endpoint.searchParams.set("url", inputUrl);
-  const response = await fetch(endpoint, {
-    method: "GET", redirect: "manual", signal: timeout(25000),
-    headers: { "x-api-key": env.TIKULTRA_API_KEY, accept: "application/json", "X-Compliance-Mode": "strict-logged-off" }
-  });
-  const data: any = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(response.status === 429 ? "TIKULTRA_RATE_LIMITED" : response.status === 401 ? "TIKULTRA_INVALID_API_KEY" : response.status === 404 ? "TIKTOK_VIDEO_NOT_FOUND" : "TIKULTRA_REQUEST_FAILED");
-  const url = safeUrl(data?.download_url, env) ? data.download_url : safeUrl(data?.play_url_no_watermark, env) ? data.play_url_no_watermark : null;
-  if (!url) throw new Error("TIKULTRA_NO_VALID_MEDIA_URL");
-  const option: ProviderOption = { id: "tikultra-no-watermark", label: "No watermark · MP4", mimeType: "video/mp4", estimatedBytes: null };
-  return { options: [option], state: { provider: "tikultra", links: [{ id: option.id, url, mimeType: option.mimeType }] } };
+export async function resolveJob(env:Env,source:Source,inputUrl:string,jobId:string){
+ if(isTestMode(env))throw new Error("LIVE_PROVIDER_MODE_REQUIRED");
+ const candidates=await env.DB.prepare("SELECT * FROM provider_integrations WHERE source=? AND enabled=1 ORDER BY priority ASC,created_at ASC").bind(source).all<ProviderRow>();
+ const providers=candidates.results||[];
+ if(!providers.length)throw new Error("PROVIDER_NOT_CONFIGURED");
+ const failures:string[]=[];
+ for(const p of providers){
+  const started=Date.now();
+  try{
+   const allowedUrlHosts=safeHosts(p.url_hosts_json);
+   let parsed:URL;try{parsed=new URL(inputUrl)}catch{throw new Error("INVALID_SOURCE_URL")}
+   if(!allowedUrlHosts.some(root=>parsed.hostname.toLowerCase()===root||parsed.hostname.toLowerCase().endsWith("."+root)))throw new Error("SOURCE_HOST_NOT_SUPPORTED");
+   const resolved=await requestProvider(env,p,inputUrl);
+   await recordAttempt(env,jobId,p.id,started,"success");
+   return {status:"ready",providerJobId:JSON.stringify(resolved.state),options:resolved.options,testMode:false};
+  }catch(error){
+   const code=error instanceof Error?error.message:"PROVIDER_FAILED";
+   await recordAttempt(env,jobId,p.id,started,"failure",code);failures.push(code);
+  }
+ }
+ throw new Error(failures[failures.length-1]||"ALL_PROVIDERS_FAILED");
 }
-
-export async function resolveJob(env: Env, source: Source, inputUrl: string, _jobId: string) {
-  // Test mode is intentionally fail-closed: never pretend sample media came from a real TikTok URL.
-  if (isTestMode(env)) throw new Error("LIVE_PROVIDER_MODE_REQUIRED");
-  if (source !== "tiktok") return null;
-
-  const failures: string[] = [];
-  if (env.BOXLAND_API_KEY) {
-    const started = Date.now();
-    try {
-      const resolved = await boxlandResolve(env, inputUrl);
-      await recordAttempt(env, _jobId, "boxland", started, "success");
-      return { status: "ready", providerJobId: JSON.stringify(resolved.state), options: resolved.options, testMode: false };
-    } catch (error) {
-      const code = error instanceof Error ? error.message : "BOXLAND_FAILED";
-      await recordAttempt(env, _jobId, "boxland", started, "failure", code);
-      failures.push(code);
-    }
-  }
-  if (env.TIKULTRA_API_KEY) {
-    const started = Date.now();
-    try {
-      const resolved = await tikultraResolve(env, inputUrl);
-      await recordAttempt(env, _jobId, "tikultra", started, "success");
-      return { status: "ready", providerJobId: JSON.stringify(resolved.state), options: resolved.options, testMode: false };
-    } catch (error) {
-      const code = error instanceof Error ? error.message : "TIKULTRA_FAILED";
-      await recordAttempt(env, _jobId, "tikultra", started, "failure", code);
-      failures.push(code);
-    }
-  }
-  if (!env.BOXLAND_API_KEY && !env.TIKULTRA_API_KEY) throw new Error("TIKTOK_PROVIDER_SECRETS_NOT_CONFIGURED");
-  throw new Error(failures[failures.length - 1] || "TIKTOK_PROVIDERS_UNAVAILABLE");
+export async function selectOption(env:Env,_source:Source,job:any,optionId:string){
+ let state:JobState;try{state=JSON.parse(String(job.provider_job_id||"")) as JobState}catch{throw new Error("PROVIDER_JOB_STATE_INVALID")}
+ if(!state||typeof state.providerId!=="string"||!Array.isArray(state.links))throw new Error("PROVIDER_JOB_STATE_INVALID");
+ const link=state.links.find(x=>x.id===optionId);
+ if(!link||!hostAllowed(link.url,state.downloadHosts||[]))throw new Error("INVALID_OPTION");
+ if(env.FILEBASE_ACCESS_KEY&&env.FILEBASE_SECRET_KEY){
+  const stored=await storeProviderMedia(env,link.url,job.id,link.mimeType);
+  return {downloadUrl:stored.downloadUrl,expiresAt:stored.expiresAt,testMode:false,objectKey:stored.key,provider:state.providerId};
+ }
+ return {downloadUrl:link.url,expiresAt:new Date(Date.now()+10*60*1000).toISOString(),testMode:false,provider:state.providerId};
 }
-
-export async function selectOption(env: Env, _source: Source, job: any, optionId: string) {
-  let state: ProviderResolution;
-  try { state = JSON.parse(String(job.provider_job_id || "")) as ProviderResolution; }
-  catch { throw new Error("PROVIDER_JOB_STATE_INVALID"); }
-  if (!state || !["boxland", "tikultra"].includes(state.provider) || !Array.isArray(state.links)) throw new Error("PROVIDER_JOB_STATE_INVALID");
-  const link = state.links.find(item => item.id === optionId);
-  if (!link || !safeUrl(link.url, env)) throw new Error("INVALID_OPTION");
-  if (env.FILEBASE_ACCESS_KEY && env.FILEBASE_SECRET_KEY) {
-    const stored = await storeProviderMedia(env, link.url, job.id, link.mimeType);
-    return { downloadUrl: stored.downloadUrl, expiresAt: stored.expiresAt, testMode: false, objectKey: stored.key, provider: state.provider };
-  }
-  return { downloadUrl: link.url, expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(), testMode: false, provider: state.provider };
+export async function testProvider(env:Env,id:string,sampleUrl:string){
+ const p=await env.DB.prepare("SELECT * FROM provider_integrations WHERE id=?").bind(id).first<ProviderRow>();
+ if(!p)throw new Error("PROVIDER_NOT_FOUND");
+ const parsed=new URL(sampleUrl);
+ if(!safeHosts(p.url_hosts_json).some(root=>parsed.hostname.toLowerCase()===root||parsed.hostname.toLowerCase().endsWith("."+root)))throw new Error("SAMPLE_URL_HOST_NOT_SUPPORTED");
+ const result=await requestProvider(env,p,sampleUrl);
+ return {ok:true,providerId:p.id,providerName:p.name,optionsCount:result.options.length,options:result.options};
 }
