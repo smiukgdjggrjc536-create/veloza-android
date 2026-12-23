@@ -33,6 +33,7 @@ async function requestProvider(env:Env,p:ProviderRow,inputUrl:string){
  const cfg=JSON.parse(p.request_json||"{}") as {urlLocation?:"query"|"body";urlParameter?:string;staticParams?:Record<string,unknown>};
  const url=new URL(p.endpoint);
  const params={...(cfg.staticParams||{})};
+ if(p.method==="GET")for(const [key,value] of Object.entries(params))url.searchParams.set(key,String(value));
  const body:any={...params};
  const urlParameter=typeof cfg.urlParameter==="string"&&/^[a-zA-Z][a-zA-Z0-9_.-]{0,63}$/.test(cfg.urlParameter)?cfg.urlParameter:"url";
  if(p.method==="GET"||(cfg.urlLocation||"query")==="query")url.searchParams.set(urlParameter,inputUrl);
@@ -69,6 +70,7 @@ async function requestProvider(env:Env,p:ProviderRow,inputUrl:string){
 }
 export async function resolveJob(env:Env,source:Source,inputUrl:string,jobId:string){
  if(isTestMode(env))throw new Error("LIVE_PROVIDER_MODE_REQUIRED");
+ if(source!=="tiktok")return null;
  const candidates=await env.DB.prepare("SELECT * FROM provider_integrations WHERE source=? AND enabled=1 ORDER BY priority ASC,created_at ASC").bind(source).all<ProviderRow>();
  const providers=candidates.results||[];
  if(!providers.length)throw new Error("PROVIDER_NOT_CONFIGURED");
