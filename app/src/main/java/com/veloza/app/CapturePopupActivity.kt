@@ -1,68 +1,51 @@
 package com.veloza.app
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.platform.LocalContext
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.veloza.app.source.SourceAction
-import com.veloza.app.source.SourceResolver
 
-private val PopupBg = Color(0xFF101116)
-private val PopupCard = Color(0xFF1B1D25)
-private val PopupBlue = Color(0xFF2684FF)
-private val PopupMuted = Color(0xFFAEB4C2)
+private val PopupBg = Color(0xFF0B0D13)
+private val PopupPanel = Color(0xFF171C27)
+private val PopupRaised = Color(0xFF222A38)
+private val PopupBlue = Color(0xFF3988FF)
+private val PopupMuted = Color(0xFFA5AFBF)
 
 class CapturePopupActivity : ComponentActivity() {
     private var sharedText by mutableStateOf("")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        sharedText = sharedTextFrom(intent)
+        sharedText = extractText(intent)
         window.setBackgroundDrawableResource(android.R.color.transparent)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-        window.setDimAmount(0.48f)
+        window.setDimAmount(0.42f)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = PopupBlue, surface = PopupCard)) {
-                CapturePopup(
-                    initialUrl = sharedText,
+            MaterialTheme(colorScheme = darkColorScheme(primary = PopupBlue, surface = PopupPanel)) {
+                ShareDownloadPanel(
+                    sharedText = sharedText,
                     onClose = { finish() },
-                    onDownload = { rawUrl ->
-                        val result = SourceResolver().resolve(rawUrl)
-                        when (result.action) {
-                            SourceAction.DIRECT_DOWNLOAD -> runCatching {
-                                DownloadEngine.enqueue(this, result.directMediaUrl ?: rawUrl)
-                            }.fold(
-                                onSuccess = { "ডাউনলোড Android Download Manager-এ যোগ হয়েছে। Notification-এ অগ্রগতি দেখুন।" },
-                                onFailure = { it.message ?: "ডাউনলোড শুরু করা যায়নি।" }
+                    onDirectDownload = { url ->
+                        runCatching { DownloadEngine.enqueue(this, url) }
+                            .fold(
+                                onSuccess = { "Your download has started." },
+                                onFailure = { "This file could not be downloaded. Check the link and try again." }
                             )
-                            SourceAction.OPEN_OFFICIAL_PROVIDER,
-                            SourceAction.INVALID_URL -> result.message
-                        }
-                    },
-                    readClipboard = { readCopiedUrl() }
+                    }
                 )
             }
         }
@@ -71,195 +54,72 @@ class CapturePopupActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        sharedText = sharedTextFrom(intent)
+        sharedText = extractText(intent)
     }
 
-    private fun sharedTextFrom(intent: Intent?): String =
+    private fun extractText(intent: Intent?): String =
         intent?.takeIf { it.action == Intent.ACTION_SEND }
             ?.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
-
-    private fun readCopiedUrl(): String {
-        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val clip: ClipData? = clipboard.primaryClip
-        return clip?.takeIf { it.itemCount > 0 }
-            ?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
-    }
 }
 
 @Composable
-private fun CapturePopup(
-    initialUrl: String,
+private fun ShareDownloadPanel(
+    sharedText: String,
     onClose: () -> Unit,
-    onDownload: (String) -> String,
-    readClipboard: () -> String
+    onDirectDownload: (String) -> String
 ) {
-    val media by ActiveMediaStore.snapshot
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var url by remember(initialUrl) { mutableStateOf(initialUrl) }
-    var feedback by remember { mutableStateOf("") }
-    var backendJob by remember { mutableStateOf<BackendJob?>(null) }
-    var loading by remember { mutableStateOf(false) }
-    val resolution = remember(url) { if (url.isBlank()) null else SourceResolver().resolve(url) }
-    val knownBackendSource = when (resolution?.providerName) {
-        "TikTok" -> "tiktok"
-        "YouTube" -> "youtube"
-        else -> null
+    val host = remember(sharedText) {
+        runCatching { java.net.URI(sharedText).host?.lowercase().orEmpty() }.getOrDefault("")
     }
+    val source = when {
+        host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be" -> "YouTube"
+        host == "tiktok.com" || host.endsWith(".tiktok.com") -> "TikTok"
+        else -> "Media link"
+    }
+    val isDirect = remember(sharedText) { DownloadEngine.isDirectMediaUrl(sharedText) }
+    var feedback by remember { mutableStateOf("") }
 
-    Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.48f)).clickable(onClick = onClose),
-        contentAlignment = Alignment.BottomCenter
+    Column(
+        Modifier.fillMaxWidth().background(PopupBg, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+            .navigationBarsPadding().padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 26.dp),
+        verticalArrangement = Arrangement.spacedBy(13.dp)
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().clickable(enabled = false) {}
-                .padding(horizontal = 10.dp, vertical = 12.dp),
-            color = PopupBg, shape = RoundedCornerShape(28.dp), tonalElevation = 8.dp
-        ) {
-            Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.align(Alignment.CenterHorizontally).width(42.dp).height(4.dp)
-                    .background(PopupMuted, RoundedCornerShape(8.dp)))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("VELOZA", color = PopupBlue, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                        Text("QUICK DOWNLOAD", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    }
-                    IconButton(onClick = onClose) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Close", tint = PopupMuted)
-                    }
-                }
-                Surface(color = PopupCard, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(14.dp)) {
-                        Text("NOW PLAYING", color = PopupMuted, style = MaterialTheme.typography.labelSmall)
-                        Spacer(Modifier.height(5.dp))
-                        Text(media?.title ?: "ভিডিওর লিংক শেয়ার করুন", color = Color.White, fontWeight = FontWeight.SemiBold)
-                        Text(listOfNotNull(media?.appLabel, media?.artist).joinToString(" · ")
-                            .ifBlank { "YouTube / TikTok অথবা সরাসরি মিডিয়া লিংক" },
-                            color = PopupMuted, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                OutlinedTextField(
-                    value = url, onValueChange = { url = it; feedback = ""; backendJob = null },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true,
-                    placeholder = { Text("ভিডিও লিংক পেস্ট করুন বা Share করুন") },
-                    label = { Text("Video link") },
-                    trailingIcon = {
-                        IconButton(onClick = {
-                            val copied = readClipboard()
-                            if (copied.isNotBlank()) { url = copied; feedback = "Clipboard link যোগ হয়েছে।" }
-                            else feedback = "কোনো লিংক পাওয়া যায়নি। ভিডিও থেকে Share → VELOZA ব্যবহার করুন।"
-                        }) { Icon(Icons.Outlined.ContentPaste, contentDescription = "Paste link") }
-                    },
-                    shape = RoundedCornerShape(14.dp)
-                )
-                if (resolution != null) {
-                    Surface(color = PopupCard, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(resolution.providerName, color = Color.White, fontWeight = FontWeight.SemiBold)
-                            Text(resolution.message, color = PopupMuted, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                } else {
-                    Text("ভিডিওতে Share চাপুন এবং VELOZA নির্বাচন করুন। Quick Settings Tile থেকেও এখানে লিংক পেস্ট করতে পারবেন।",
-                        color = PopupMuted, style = MaterialTheme.typography.bodySmall)
-                }
-                Button(
-                    onClick = {
-                        if (url.isBlank()) {
-                            feedback = "আগে ভিডিওর লিংক দিন।"
-                        } else if (resolution?.action == SourceAction.DIRECT_DOWNLOAD) {
-                            feedback = onDownload(url)
-                        } else if (resolution != null && resolution.action != SourceAction.INVALID_URL) {
-                            scope.launch {
-                                loading = true
-                                feedback = "Backend-এ provider খোঁজা হচ্ছে..."
-                                backendJob = null
-                                try {
-                                    val providerSource = knownBackendSource ?: BackendApi.findProviderSource(url.trim())
-                                    if (providerSource == null) { feedback = resolution.message; return@launch }
-                                    val job = BackendApi.createJob(providerSource, url.trim())
-                                    backendJob = job
-                                    feedback = when (job.status) {
-                                        "awaiting_selection" -> if (job.options.isEmpty()) "কোনো format পাওয়া যায়নি।" else "যে format চান সেটি নির্বাচন করুন।"
-                                        "unsupported" -> job.errorCode ?: "এই লিংক সমর্থিত নয়।"
-                                        else -> "Job status: ${job.status}"
-                                    }
-                                } catch (error: Exception) {
-                                    feedback = error.message ?: "Backend-এর সঙ্গে সংযোগ করা যায়নি।"
-                                } finally {
-                                    loading = false
-                                }
-                            }
-                        } else {
-                            feedback = resolution?.message ?: "লিংক যাচাই করুন।"
-                        }
-                    },
-                    enabled = resolution != null && resolution.action != SourceAction.INVALID_URL && !loading,
-                    modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(18.dp)
-                ) {
-                    Icon(Icons.Outlined.Download, contentDescription = null)
-                    Spacer(Modifier.width(9.dp))
-                    Text(if (loading) "Please wait..." else if (resolution?.action == SourceAction.DIRECT_DOWNLOAD) "Download Now" else "Find available formats")
-                }
-                backendJob?.takeIf { it.options.isNotEmpty() }?.let { job ->
-                    Text("AVAILABLE FORMATS", color = PopupMuted, style = MaterialTheme.typography.labelSmall)
-                    job.options.forEach { option ->
-                        Surface(color = PopupCard, shape = RoundedCornerShape(13.dp), modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                Modifier.fillMaxWidth().padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(option.label, color = Color.White, fontWeight = FontWeight.SemiBold)
-                                    Text(option.mimeType, color = PopupMuted, style = MaterialTheme.typography.bodySmall)
-                                }
-                                Button(
-                                    enabled = !loading,
-                                    onClick = {
-                                        scope.launch {
-                                            loading = true
-                                            feedback = "নির্বাচিত format-এর download link তৈরি হচ্ছে..."
-                                            try {
-                                                val downloadUrl = BackendApi.selectOption(job.jobId, option.id)
-                                                DownloadEngine.enqueueProviderDownload(context, downloadUrl, option.mimeType)
-                                                feedback = "DownloadManager-এ যোগ হয়েছে। Notification-এ অগ্রগতি দেখুন।"
-                                            } catch (error: Exception) {
-                                                feedback = error.message ?: "Download link তৈরি করা যায়নি।"
-                                            } finally {
-                                                loading = false
-                                            }
-                                        }
-                                    }
-                                ) { Text("Select") }
-                            }
-                        }
-                    }
-                    Text("এটি backend TEST MODE-এর format তালিকা। আসল media download চালু করতে test media URL বা অনুমোদিত provider সংযোগ প্রয়োজন।",
-                        color = PopupMuted, style = MaterialTheme.typography.bodySmall)
-                }
-                backendJob?.takeIf { it.status == "awaiting_selection" }?.let { job ->
-                    TextButton(
-                        enabled = !loading,
-                        onClick = {
-                            scope.launch {
-                                loading = true
-                                try {
-                                    feedback = "Job বাতিল হয়েছে: ${BackendApi.cancelJob(job.jobId)}"
-                                    backendJob = null
-                                } catch (error: Exception) {
-                                    feedback = error.message ?: "Job বাতিল করা যায়নি।"
-                                } finally {
-                                    loading = false
-                                }
-                            }
-                        }
-                    ) { Text("Cancel job", color = PopupMuted) }
-                }
-                if (feedback.isNotBlank()) Text(feedback, color = PopupMuted, style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = onClose, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                    Text("Close panel", color = PopupMuted)
-                }
+        Box(Modifier.width(42.dp).height(4.dp).background(PopupMuted, RoundedCornerShape(8.dp)).align(Alignment.CenterHorizontally))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("VELOZA", color = Color.White, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
+                Text("$source · Shared link", color = PopupMuted, style = MaterialTheme.typography.bodySmall)
+            }
+            IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, contentDescription = "Close", tint = PopupMuted) }
+        }
+        Surface(color = PopupPanel, shape = RoundedCornerShape(17.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("SHARED MEDIA", color = PopupMuted, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                Text(sharedText.ifBlank { "No link was shared." }, color = Color.White, maxLines = 3)
             }
         }
+        Text("Download options", color = Color.White, fontWeight = FontWeight.SemiBold)
+        Surface(color = PopupRaised, shape = RoundedCornerShape(15.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Download, null, tint = PopupBlue)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(if (isDirect) "Original file" else "No options available", color = Color.White, fontWeight = FontWeight.Medium)
+                    Text(if (isDirect) "Original quality" else "This link is not supported in the current version.", color = PopupMuted, style = MaterialTheme.typography.bodySmall)
+                }
+                Text(if (isDirect) "READY" else "—", color = PopupMuted, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        Button(
+            onClick = { feedback = onDirectDownload(sharedText) },
+            enabled = isDirect,
+            modifier = Modifier.fillMaxWidth().height(54.dp),
+            shape = RoundedCornerShape(17.dp)
+        ) {
+            Icon(Icons.Outlined.Download, contentDescription = null)
+            Spacer(Modifier.width(9.dp))
+            Text("Download")
+        }
+        if (feedback.isNotBlank()) Text(feedback, color = PopupMuted, style = MaterialTheme.typography.bodySmall)
     }
 }
