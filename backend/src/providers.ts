@@ -57,15 +57,7 @@ async function tikultraResolve(env: Env, inputUrl: string): Promise<{ options: P
   return { options: [option], state: { provider: "tikultra", links: [{ id: option.id, url, mimeType: option.mimeType }] } };
 }
 
-export async function getProvider(env: Env, source: Source) {
-  return env.DB.prepare("SELECT source,display_name,enabled FROM providers WHERE source=?").bind(source).first<any>();
-}
-
-const testOptions: ProviderOption[] = [
-  { id: "test-sample-video", label: "Test sample video · MP4 · SAMPLE ONLY", mimeType: "video/mp4", estimatedBytes: null }
-];
-
-export async function resolveJob(env: Env, source: Source, inputUrl: string, jobId: string) {
+export async function resolveJob(env: Env, source: Source, inputUrl: string, _jobId: string) {
   // Test mode is intentionally fail-closed: never pretend sample media came from a real TikTok URL.
   if (isTestMode(env)) throw new Error("LIVE_PROVIDER_MODE_REQUIRED");
   if (source !== "tiktok") return null;
