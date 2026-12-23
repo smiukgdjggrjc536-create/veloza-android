@@ -6,6 +6,7 @@ class MemoryDB {
   jobs = new Map<string, any>();
   adminCredential:any=null;
   loginAttempts:any=null;
+  providerIntegrations:any[] = [];
   providers: Array<{source:string;display_name:string;enabled:number;endpoint?:string|null;authorization_note?:string|null;updated_at?:string}> = [
     {source:"tiktok",display_name:"TikTok",enabled:0},
     {source:"youtube",display_name:"YouTube",enabled:0}
@@ -15,6 +16,7 @@ class MemoryDB {
     const statement={
       bind:(...args:any[])=>{values=args;return statement;},
       all:async()=>{
+        if(sql.includes("FROM provider_integrations")) return {results:this.providerIntegrations};
         if(sql.includes("FROM providers")) return {results:this.providers};
         return {results:[]};
       },
@@ -22,6 +24,7 @@ class MemoryDB {
         if(sql.includes("FROM jobs WHERE id=?")) return this.jobs.get(values[0])||null;
         if(sql.includes("FROM admin_credentials")) return this.adminCredential;
         if(sql.includes("FROM admin_login_attempts")) return this.loginAttempts;
+        if(sql.includes("FROM provider_integrations")) return this.providerIntegrations.find(p=>p.id===values[0])||null;
         if(sql.includes("FROM providers")) return this.providers.find(p=>p.source===values[0])||null;
         return null;
       },
@@ -38,6 +41,15 @@ class MemoryDB {
           if(!this.adminCredential)this.adminCredential={password_hash:values[0],salt:values[1],iterations:values[2],updated_at:values[3]};
         } else if(sql.startsWith("UPDATE admin_credentials")) {
           this.adminCredential={password_hash:values[0],salt:values[1],iterations:values[2],updated_at:values[3]};
+        } else if(sql.startsWith("INSERT INTO provider_integrations")) {
+          const [id,name,source,endpoint,method,request_json,auth_header_name,secret_env_name,options_path,id_path,label_path,mime_type_path,size_path,download_url_path,url_hosts_json,download_hosts_json,priority,enabled,created_at,updated_at]=values;
+          this.providerIntegrations.push({id,name,source,endpoint,method,request_json,auth_header_name,secret_env_name,options_path,id_path,label_path,mime_type_path,size_path,download_url_path,url_hosts_json,download_hosts_json,priority,enabled,created_at,updated_at});
+        } else if(sql.startsWith("UPDATE provider_integrations SET enabled")) {
+          const [enabled,updated_at,id]=values;const row=this.providerIntegrations.find(p=>p.id===id);if(row)Object.assign(row,{enabled,updated_at});
+        } else if(sql.startsWith("UPDATE provider_integrations SET name")) {
+          const row=this.providerIntegrations.find(p=>p.id===values[18]);if(row)Object.assign(row,{name:values[0],source:values[1],endpoint:values[2],method:values[3],request_json:values[4],auth_header_name:values[5],secret_env_name:values[6],options_path:values[7],id_path:values[8],label_path:values[9],mime_type_path:values[10],size_path:values[11],download_url_path:values[12],url_hosts_json:values[13],download_hosts_json:values[14],priority:values[15],enabled:values[16],updated_at:values[17]});
+        } else if(sql.startsWith("DELETE FROM provider_integrations")) {
+          this.providerIntegrations=this.providerIntegrations.filter(p=>p.id!==values[0]);
         } else if(sql.startsWith("INSERT INTO providers")) {
           const [source,display_name,endpoint,enabled,authorization_note,updated_at]=values;
           if(this.providers.some(p=>p.source===source)) throw new Error("duplicate");
@@ -86,7 +98,7 @@ describe("VELOZA Worker live provider and job flow",()=>{
     const env=testEnv();
     const response=await worker.fetch(new Request("https://veloza.test/v1/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({source:"tiktok",url:"https://www.tiktok.com/@demo/video/123"})}),env);
     expect(response.status).toBe(502);
-    expect((await response.json() as any).error).toBe("TIKTOK_PROVIDER_SECRETS_NOT_CONFIGURED");
+    expect((await response.json() as any).error).toBe("PROVIDER_NOT_CONFIGURED");
   });
   it("cancels a pending job",async()=>{
     const env=testEnv();const id="cancel-job";
@@ -145,17 +157,17 @@ describe("VELOZA Worker live provider and job flow",()=>{
     const login=await worker.fetch(new Request("https://veloza.test/admin/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:"temporary-bootstrap-password"})}),env);
     const session:any=await login.json();const headers={"content-type":"application/json",authorization:"Bearer "+session.token};
     const bad=await worker.fetch(new Request("https://veloza.test/admin/providers/tiktok",{method:"PUT",headers,body:JSON.stringify({enabled:"yes"})}),env);
-    expect(bad.status).toBe(410);
+    expect(bad.status).toBe(400);
     const removed=await worker.fetch(new Request("https://veloza.test/admin/providers/tiktok",{method:"PUT",headers,body:JSON.stringify({enabled:true,endpoint:"https://api.example.com",authorizationNote:"authorized"})}),env);
-    expect(removed.status).toBe(410);
+    expect(removed.status).toBe(400);
   });
   it("rejects the removed provider website URL configuration route",async()=>{
     const env=testEnv();
     const login=await worker.fetch(new Request("https://veloza.test/admin/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:"temporary-bootstrap-password"})}),env);
     const session:any=await login.json();
     const response=await worker.fetch(new Request("https://veloza.test/admin/providers",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+session.token},body:JSON.stringify({websiteUrl:"https://ssstik.io/"})}),env);
-    expect(response.status).toBe(410);
-    expect((await response.json() as any).error).toBe("LEGACY_PROVIDER_URL_CONFIGURATION_REMOVED");
+    expect(response.status).toBe(400);
+    expect((await response.json() as any).error).toBe("INVALID_PROVIDER_NAME");
   });
   it("rate-limits repeated incorrect administrator passwords",async()=>{
     const env=testEnv();
@@ -187,7 +199,7 @@ describe("VELOZA Worker live provider and job flow",()=>{
     const health=await worker.fetch(new Request("https://veloza.test/health"),env);
     expect((await health.json() as any).mode).toBe("live");
     const providers=await worker.fetch(new Request("https://veloza.test/v1/providers"),env);
-    expect((await providers.json() as any).providers).toHaveLength(2);
+    expect((await providers.json() as any).providers).toHaveLength(1);
   });
   it("bootstraps admin credentials once and allows password change from dashboard API",async()=>{
     const env=testEnv();
