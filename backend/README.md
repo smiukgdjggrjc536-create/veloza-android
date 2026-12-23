@@ -43,7 +43,7 @@ The deployed configuration uses `TEST_MODE=false`. No sample media is returned a
 
 ## Deployment
 
-Deploy from `backend/` with Wrangler. Apply the database schema/migrations before deployment. For an existing database that previously used provider website URLs, apply `migrations/0006_remove_legacy_provider_url_fields.sql` to remove the obsolete URL configuration columns. Never edit the Android app or its `main` branch for backend deployment.
+Deploy from `backend/` with Wrangler. Apply the database schema/migrations before deployment. For an existing database that previously used provider website URLs, apply `migrations/0006_remove_legacy_provider_url_fields.sql` to remove obsolete URL configuration columns, then `migrations/0007_download_engine_records.sql` to create provider-attempt, job-error, and download-lifecycle records. Never edit the Android app or its `main` branch for backend deployment.
 
 ## Authorization
 
