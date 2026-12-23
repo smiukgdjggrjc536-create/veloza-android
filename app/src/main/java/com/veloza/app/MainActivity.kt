@@ -73,6 +73,7 @@ private fun VelozaTheme(content: @Composable () -> Unit) {
 @Composable
 private fun VelozaRoot(sharedText: String?, onSharedConsumed: () -> Unit) {
     val nav = rememberNavController()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route ?: "home"
     var splash by remember { mutableStateOf(true) }
@@ -103,7 +104,7 @@ private fun VelozaRoot(sharedText: String?, onSharedConsumed: () -> Unit) {
         title = { Text("Exit VELOZA?") },
         text = { Text("Are you sure you want to close the app?") },
         confirmButton = {
-            TextButton(onClick = { exitDialog = false; (nav.context as? Activity)?.finish() }) {
+            TextButton(onClick = { exitDialog = false; (context as? Activity)?.finish() }) {
                 Text("Exit")
             }
         },
@@ -115,9 +116,9 @@ private fun VelozaRoot(sharedText: String?, onSharedConsumed: () -> Unit) {
         containerColor = Ink,
         bottomBar = {
             if (!splash) NavigationBar(containerColor = Panel) {
-                NavigationBarItem(route == "home", { nav.navigate("home") { launchSingleTop = true; popUpTo(nav.graph.findStartDestination().id) } }, { Icon(Icons.Outlined.Home, null) }, label = { Text("Home") })
-                NavigationBarItem(route == "history", { nav.navigate("history") { launchSingleTop = true; popUpTo(nav.graph.findStartDestination().id) } }, { Icon(Icons.Outlined.History, null) }, label = { Text("History") })
-                NavigationBarItem(route == "settings", { nav.navigate("settings") { launchSingleTop = true; popUpTo(nav.graph.findStartDestination().id) } }, { Icon(Icons.Outlined.Settings, null) }, label = { Text("Settings") })
+                NavigationBarItem(selected = route == "home", onClick = { nav.navigate("home") { launchSingleTop = true; popUpTo(nav.graph.findStartDestination().id) } }, icon = { Icon(Icons.Outlined.Home, null) }, label = { Text("Home") })
+                NavigationBarItem(selected = route == "history", onClick = { nav.navigate("history") { launchSingleTop = true; popUpTo(nav.graph.findStartDestination().id) } }, icon = { Icon(Icons.Outlined.History, null) }, label = { Text("History") })
+                NavigationBarItem(selected = route == "settings", onClick = { nav.navigate("settings") { launchSingleTop = true; popUpTo(nav.graph.findStartDestination().id) } }, icon = { Icon(Icons.Outlined.Settings, null) }, label = { Text("Settings") })
             }
         }
     ) { padding ->
