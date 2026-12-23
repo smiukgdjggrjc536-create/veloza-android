@@ -103,15 +103,16 @@ fun DownloadEngineConfigScreen() {
             )
         }
 
-        ConfigCard("02 · TikTok Download Providers", "Provider APIs are managed centrally from the VELOZA Admin Panel. Add an API endpoint, response mapping, CDN hosts and priority there. No provider website URL is treated as a working API.") {
-            StatusLine("Provider management", "Admin Panel")
-            StatusLine("Provider routing", "Dynamic · Priority based")
-            StatusLine("Failover", "Next enabled provider")
-            StatusLine("Download options", "Real API response only")
-            StatusLine("No-watermark formats", "Only when the selected API actually supports them")
+        ConfigCard("02 · TikTok Download Providers", "Built-in providers are selected automatically by the Cloudflare backend. Do not add endpoints manually for these providers.") {
+            StatusLine("Primary provider", "Boxland")
+            StatusLine("Fallback provider", "TikUltra")
+            StatusLine("Credentials", "Cloudflare Worker Secrets")
+            StatusLine("Required secrets", "BOXLAND_API_KEY · TIKULTRA_API_KEY")
+            StatusLine("Format list", "Loaded from live provider response")
+            StatusLine("No-watermark", "TikUltra only, when returned by its API")
         }
 
-        ConfigCard("03 · YouTube Integration", "YouTube is reserved for a future approved integration and is not enabled in this build.") {
+        ConfigCard("03 · YouTube Integration", "YouTube downloading is not enabled. A separate approved provider integration is required.") {
             StatusLine("Provider status", "Deferred")
             StatusLine("Download options", "Unavailable")
         }
