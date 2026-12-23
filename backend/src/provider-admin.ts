@@ -13,16 +13,16 @@ const hostList=(value:unknown)=>{
 };
 const clean=(body:any)=>{
  const name=String(body.name||"").trim(),source=String(body.source||"tiktok").trim().toLowerCase();
- const endpoint=allowedEndpoint(String(body.endpoint||""),{} as Env);
- const method=String(body.method||"GET").toUpperCase();
  if(name.length<2||name.length>80)throw new Error("INVALID_PROVIDER_NAME");
+ const endpoint=allowedEndpoint(String(body.endpoint||""),env);
+ const method=String(body.method||"GET").toUpperCase();
  if(!/^[a-z0-9][a-z0-9_-]{1,39}$/.test(source))throw new Error("INVALID_SOURCE");
  if(source!=="tiktok")throw new Error("YOUTUBE_INTEGRATION_DEFERRED");
  if(!["GET","POST"].includes(method))throw new Error("INVALID_HTTP_METHOD");
  const authHeaderName=String(body.authHeaderName||"").trim();
  const secretEnvName=String(body.secretEnvName||"").trim();
- if(authHeaderName&&!/^[A-Za-z0-9-]{1,64}$/.test(authHeaderName))throw new Error("INVALID_AUTH_HEADER");
- if(secretEnvName&&!/^[A-Z][A-Z0-9_]{2,63}$/.test(secretEnvName))throw new Error("INVALID_SECRET_REFERENCE");
+ if(authHeaderName&&(!/^[A-Za-z0-9-]{1,64}$/.test(authHeaderName)||/^(host|content-length|cookie|connection|transfer-encoding)$/i.test(authHeaderName)))throw new Error("INVALID_AUTH_HEADER");
+ if(secretEnvName&&!/^VELOZA_PROVIDER_[A-Z0-9_]{2,48}$/.test(secretEnvName))throw new Error("INVALID_SECRET_REFERENCE");
  const request=body.request&&typeof body.request==="object"?body.request:{};
  const staticParams=request.staticParams&&typeof request.staticParams==="object"&&!Array.isArray(request.staticParams)?request.staticParams:{};
  if(JSON.stringify(staticParams).length>4096)throw new Error("REQUEST_PARAMS_TOO_LARGE");
