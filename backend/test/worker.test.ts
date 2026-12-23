@@ -123,14 +123,14 @@ describe("VELOZA Worker live provider and job flow",()=>{
     const data:any=await response.json();
     expect(data.total).toBe(0);expect(data.recent).toEqual([]);
   });
-  it("protects admin configuration and validates provider updates",async()=>{
+  it("protects admin configuration and rejects legacy provider updates",async()=>{
     const env=testEnv();
     const denied=await worker.fetch(new Request("https://veloza.test/admin/config"),env);
     expect(denied.status).toBe(401);
     const login=await worker.fetch(new Request("https://veloza.test/admin/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:"temporary-bootstrap-password"})}),env);
     const session:any=await login.json();const headers={"content-type":"application/json",authorization:"Bearer "+session.token};
     const bad=await worker.fetch(new Request("https://veloza.test/admin/providers/tiktok",{method:"PUT",headers,body:JSON.stringify({enabled:"yes"})}),env);
-    expect(bad.status).toBe(400);
+    expect(bad.status).toBe(410);
     const removed=await worker.fetch(new Request("https://veloza.test/admin/providers/tiktok",{method:"PUT",headers,body:JSON.stringify({enabled:true,endpoint:"https://api.example.com",authorizationNote:"authorized"})}),env);
     expect(removed.status).toBe(410);
   });
