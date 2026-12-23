@@ -9,6 +9,10 @@ type ProviderResolution = {
 };
 
 const timeout = (ms: number) => AbortSignal.timeout(ms);
+async function recordAttempt(env: Env, jobId: string, provider: string, started: number, outcome: "success" | "failure", errorCode: string | null = null) {
+  if (!env.DB) return;
+  try { await env.DB.prepare("INSERT INTO provider_attempts(id,job_id,provider,outcome,error_code,started_at,finished_at,duration_ms) VALUES(?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),jobId,provider,outcome,errorCode,new Date(started).toISOString(),new Date().toISOString(),Math.max(0,Date.now()-started)).run(); } catch { /* provider result must not fail because telemetry is unavailable */ }
+}
 const safeUrl = (value: unknown, env: Env): value is string =>
   typeof value === "string" && value.length <= 4096 && validDeliveryUrl(value, env);
 
@@ -64,16 +68,28 @@ export async function resolveJob(env: Env, source: Source, inputUrl: string, _jo
 
   const failures: string[] = [];
   if (env.BOXLAND_API_KEY) {
+    const started = Date.now();
     try {
       const resolved = await boxlandResolve(env, inputUrl);
+      await recordAttempt(env, _jobId, "boxland", started, "success");
       return { status: "ready", providerJobId: JSON.stringify(resolved.state), options: resolved.options, testMode: false };
-    } catch (error) { failures.push(error instanceof Error ? error.message : "BOXLAND_FAILED"); }
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "BOXLAND_FAILED";
+      await recordAttempt(env, _jobId, "boxland", started, "failure", code);
+      failures.push(code);
+    }
   }
   if (env.TIKULTRA_API_KEY) {
+    const started = Date.now();
     try {
       const resolved = await tikultraResolve(env, inputUrl);
+      await recordAttempt(env, _jobId, "tikultra", started, "success");
       return { status: "ready", providerJobId: JSON.stringify(resolved.state), options: resolved.options, testMode: false };
-    } catch (error) { failures.push(error instanceof Error ? error.message : "TIKULTRA_FAILED"); }
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "TIKULTRA_FAILED";
+      await recordAttempt(env, _jobId, "tikultra", started, "failure", code);
+      failures.push(code);
+    }
   }
   if (!env.BOXLAND_API_KEY && !env.TIKULTRA_API_KEY) throw new Error("TIKTOK_PROVIDER_SECRETS_NOT_CONFIGURED");
   throw new Error(failures[failures.length - 1] || "TIKTOK_PROVIDERS_UNAVAILABLE");
