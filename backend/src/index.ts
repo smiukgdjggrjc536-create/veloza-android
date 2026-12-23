@@ -1,10 +1,28 @@
 import type { Env, Source } from "./types";
-import { json, now, makeId, makeToken, validToken, readJson, validSourceUrl, isTestMode, hashAdminPassword, verifyAdminPassword } from "./security";
+import { json, now, makeId, makeToken, validToken, readJson, validSourceUrl, isTestMode, hashAdminPassword, verifyAdminPassword, hmac } from "./security";
 import { resolveJob, selectOption } from "./providers";
 import { checkFilebase, deleteStoredObject, listTemporaryObjects, createAdminDownloadUrl, uploadAdminFile } from "./storage";
 import { testGemini, testBrowser } from "./automation";
 import { providerAdminRoutes } from "./provider-admin";
 const sourceOk=(s:string):s is Source=>/^[a-z0-9][a-z0-9_-]{1,39}$/.test(s);
+const PUBLIC_JOB_LIMIT_PER_MINUTE=60;
+async function enforcePublicJobRateLimit(req:Request,env:Env){
+  const ip=req.headers.get("cf-connecting-ip")||"unknown";
+  const ipHash=await hmac(env.TOKEN_SECRET,"public-job:"+ip);
+  const windowStart=Math.floor(Date.now()/60000)*60000;
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS public_job_rate_limits (ip_hash TEXT PRIMARY KEY, window_start INTEGER NOT NULL, request_count INTEGER NOT NULL)").run();
+  await env.DB.prepare(`INSERT INTO public_job_rate_limits(ip_hash,window_start,request_count) VALUES(?,?,1)
+    ON CONFLICT(ip_hash) DO UPDATE SET
+    request_count=CASE WHEN excluded.window_start<>public_job_rate_limits.window_start THEN 1 ELSE public_job_rate_limits.request_count+1 END,
+    window_start=excluded.window_start`).bind(ipHash,windowStart).run();
+  const row=await env.DB.prepare("SELECT request_count FROM public_job_rate_limits WHERE ip_hash=?").bind(ipHash).first<any>();
+  if(Number(row?.request_count||0)>PUBLIC_JOB_LIMIT_PER_MINUTE){
+    return new Response(JSON.stringify({error:"TOO_MANY_REQUESTS",message:"Please wait a moment and try again."}),{
+      status:429,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store","retry-after":"60"}
+    });
+  }
+  return null;
+}
 async function recordAdminLoginFailure(env:Env,ipHash:string){
   const timestamp=Date.now();
   await env.DB.prepare(`INSERT INTO admin_login_attempts(ip_hash,window_started_at,attempts,blocked_until) VALUES(?,?,1,0)
@@ -147,14 +165,7 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
 }
 async function publicRoutes(req:Request,env:Env,url:URL) {
   if(url.pathname==="/health") return json({ok:true,service:"veloza-backend",mode:isTestMode(env)?"test":"live",time:now()});
-  if(url.pathname.startsWith("/v1/")&&env.VELOZA_APP_API_KEY){
-    const supplied=req.headers.get("X-VELOZA-API-KEY")||"";
-    const expected=env.VELOZA_APP_API_KEY;
-    let diff=supplied.length^expected.length;
-    const n=Math.max(supplied.length,expected.length);
-    for(let i=0;i<n;i++)diff|=(supplied.charCodeAt(i)||0)^(expected.charCodeAt(i)||0);
-    if(diff!==0)return json({error:"INVALID_APP_API_KEY"},401);
-  }
+  // Mobile clients do not ship a shared API secret; public job creation is throttled per IP.
   if(url.pathname==="/v1/providers"&&req.method==="GET") {
     const rows=await env.DB.prepare("SELECT source,url_hosts_json FROM provider_integrations WHERE enabled=1 ORDER BY priority").all<any>();
     const grouped=new Map<string,Set<string>>();
@@ -170,6 +181,8 @@ async function publicRoutes(req:Request,env:Env,url:URL) {
     return json({mode:isTestMode(env)?"test":"live",providers});
   }
   if(url.pathname==="/v1/jobs"&&req.method==="POST") {
+    const limited=await enforcePublicJobRateLimit(req,env);
+    if(limited)return limited;
     const body=await readJson(req),source=String(body.source||""),input=String(body.url||"");
     if(!sourceOk(source)) return json({error:"UNSUPPORTED_SOURCE"},400);
     const provider=await env.DB.prepare("SELECT source FROM providers WHERE source=?").bind(source).first<any>();
