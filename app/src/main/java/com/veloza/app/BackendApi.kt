@@ -38,7 +38,7 @@ object BackendApi {
         val normalized = rawUrl.trim().trimEnd('/')
         val parsed = URI(normalized)
         require(parsed.scheme == "https" && !parsed.host.isNullOrBlank() && parsed.userInfo == null) {
-            "একটি বৈধ HTTPS server URL দিন।"
+            "Enter a valid HTTPS backend URL."
         }
         context.applicationContext.getSharedPreferences("veloza_engine_connection", android.content.Context.MODE_PRIVATE)
             .edit().putString("server_base_url", normalized).apply()
