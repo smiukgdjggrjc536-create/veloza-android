@@ -136,7 +136,7 @@ async function publicRoutes(req:Request,env:Env,url:URL) {
   if(url.pathname==="/v1/jobs"&&req.method==="POST") {
     const body=await readJson(req),source=String(body.source||""),input=String(body.url||"");
     if(!sourceOk(source)) return json({error:"UNSUPPORTED_SOURCE"},400);
-    const provider=await env.DB.prepare("SELECT enabled FROM providers WHERE source=?").bind(source).first<any>();
+    const provider=await env.DB.prepare("SELECT source FROM providers WHERE source=?").bind(source).first<any>();
     if(!provider) return json({error:"UNSUPPORTED_SOURCE"},400);
     if(!validSourceUrl(input,source)) return json({error:"INVALID_URL_OR_SOURCE_MISMATCH"},400);
     const jobId=makeId(),created=now(),expires=new Date(Date.now()+30*60*1000).toISOString();
