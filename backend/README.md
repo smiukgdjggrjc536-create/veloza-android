@@ -1,50 +1,50 @@
 # VELOZA Backend
 
-Cloudflare Worker API, D1 job metadata, provider routing and an administrator dashboard.
+Cloudflare Worker download engine for the existing Android app. Backend-only integration; Android is not part of this project change.
 
-## Current development mode
+## Live provider routing
 
-The repository is configured with `TEST_MODE=true`. In this mode TikTok and YouTube URL formats are accepted and the complete job flow is exercised through a built-in deterministic test adapter. It returns clearly labelled TEST SAMPLE options and a sample media URL configured through the `TEST_MEDIA_URL` Worker variable. The URL is never inferred or silently replaced with a built-in external sample; if it is missing, test selection fails with `TEST_MEDIA_URL_NOT_CONFIGURED`. The sample file is not represented as media from the submitted social URL. No provider authorization configuration is required to run these tests.
+TikTok is handled by two direct API adapters:
 
-## Administrator access
+1. **Boxland** is the primary provider. The Worker calls `GET https://boxland.app/api/v1/video/info?url=<TikTok URL>` with the `X-API-Key` header and converts its real `formats[].download_url` entries into selectable options.
+2. **TikUltra** is the fallback provider. If Boxland is not configured or its request/response fails, the Worker calls `GET https://api.tikultra.com/v1/video/no-watermark?url=<TikTok URL>` with `x-api-key` and uses the returned `download_url` (or `play_url_no_watermark`).
 
-Set the initial `ADMIN_PASSWORD` as a Cloudflare Worker secret before deployment. The first successful admin login stores a PBKDF2 password hash and unique salt in D1; the plaintext password is not stored. After that, use **Change administrator password** in the dashboard. New passwords must be 12–256 characters. The original `ADMIN_PASSWORD` secret is only the bootstrap credential and is ignored once a D1 admin credential exists. Keep `TOKEN_SECRET` separate and at least 32 characters; it signs short-lived session tokens and is not the login password.
+The API keys are read only from Cloudflare Worker Secrets:
+- `BOXLAND_API_KEY`
+- `TIKULTRA_API_KEY`
 
-For an existing D1 database, apply migrations `0002_admin_credentials.sql` and `0003_admin_login_rate_limit.sql` before deploying this version. For a new database, `schema.sql` includes both admin tables. Admin login failures are rate-limited per Cloudflare client IP using a keyed hash (five failures in a 15-minute window trigger a 15-minute lockout).
+Never commit provider keys, put them in D1, or send them to Android. Configure the two secrets in the Cloudflare Worker settings when ready. The dashboard reports only whether each secret exists; it never reveals values.
 
-## API
+YouTube is intentionally deferred and returns an unsupported/not-configured result. No provider website URL registration, SSSTik website flow, generic provider endpoint, scraping, or CAPTCHA automation is used.
 
-- `GET /health` — service health and mode.
-- `GET /v1/providers` — source capabilities.
-- `POST /v1/jobs` — JSON `{"url":"https://...","source":"tiktok|youtube"}`.
-- `GET /v1/jobs/:id` — job status and options.
+## Download flow
+
+- `GET /health` — Worker health and mode.
+- `GET /v1/providers` — TikTok provider readiness and YouTube deferred status.
+- `POST /v1/jobs` — JSON `{"url":"https://www.tiktok.com/...","source":"tiktok"}`; calls the primary provider and then fallback when needed.
+- `GET /v1/jobs/:id` — job status and real format options.
+- `POST /v1/jobs/:id/select` — JSON `{"optionId":"..." }`; validates the selected option and produces a short-lived download URL.
 - `POST /v1/jobs/:id/cancel` — cancel a pending or awaiting-selection job.
-- `POST /v1/jobs/:id/select` — JSON `{"optionId":"test-1080-mp4"}`.
-- `POST /admin/login` — JSON `{"password":"..." }`.
-- `GET /admin/config` — admin configuration.
-- `POST /admin/password` — authenticated JSON `{"currentPassword":"...","newPassword":"..." }`.
-- `PUT /admin/providers/:source` — update launch-stage provider notes.
+- Job records expire after 30 minutes. Provider download URLs are short-lived and are never accepted from public Android input.
 
-## Provider contract for live mode
+When Filebase secrets are present, selected media is copied to the private `veloza-media` bucket and a signed 10-minute download URL is returned. If Filebase credentials are absent, the Worker returns the provider's validated HTTPS URL with a short application expiry. Filebase keys remain Worker Secrets only.
 
-The Worker POSTs `{"url","jobId"}` to the configured HTTPS endpoint. The provider responds with `{"status":"ready","options":[{"id","label","mimeType","estimatedBytes"}],"providerJobId":"..." }`. Selection is POSTed to `<endpoint>/select` with `{"providerJobId","optionId","jobId"}`; the provider must return a short-lived HTTPS delivery URL for media it is authorized to provide.
+## Other server configuration
 
-Live provider endpoints must be HTTPS and their hostnames must be listed in the `PROVIDER_HOST_ALLOWLIST` Worker secret. Returned media delivery URLs must also be HTTPS and use a hostname listed in the `DELIVERY_HOST_ALLOWLIST` Worker secret. Public Android requests cannot supply provider endpoints. Job records expire after 30 minutes; expired jobs are marked failed with `JOB_EXPIRED` and cannot be selected.
+- `ADMIN_PASSWORD`: initial dashboard bootstrap password.
+- `TOKEN_SECRET`: independent HMAC signing secret, at least 32 characters.
+- `FILEBASE_ACCESS_KEY` and `FILEBASE_SECRET_KEY`: private Filebase storage credentials.
+- `GEMINI_API_KEY`: existing Gemini assistant configuration.
+- `DELIVERY_HOST_ALLOWLIST`: optional additional exact media hostnames; built-in validation permits Boxland and known TikTok CDN suffixes.
 
-## Storage status
+## Test and live behavior
 
-The Worker currently uses Cloudflare D1 for job and administrator metadata. No R2 bucket is required or bound. Filebase object-storage credentials and upload/download routes have not yet been integrated; do not add Filebase credentials until the storage adapter and access-control design are implemented. This avoids exposing private bucket access through public endpoints.
+The deployed configuration uses `TEST_MODE=false`. No sample media is returned and no fake download is represented as a TikTok result. If both TikTok secrets are absent, job creation fails closed with `TIKTOK_PROVIDER_SECRETS_NOT_CONFIGURED`. Once one or both secrets are configured, the real API adapters are used. A provider's free-plan quota and availability remain subject to that provider's own account limits.
 
-## Deploy prerequisites
+## Deployment
 
-1. Create the Cloudflare D1 database and confirm its ID in `wrangler.toml`.
-2. Set Worker secrets `ADMIN_PASSWORD` and `TOKEN_SECRET` (at least 32 characters); set `TEST_MEDIA_URL` as a Worker variable when using test mode.
-3. Apply schema: `wrangler d1 execute veloza-db --file=./schema.sql` (new DB), or apply the migrations for an existing DB.
-4. Deploy from this directory with `wrangler deploy`.
+Deploy from `backend/` with Wrangler. Apply the database schema/migrations before deployment. For an existing database that previously used provider website URLs, apply `migrations/0006_remove_legacy_provider_url_fields.sql` to remove the obsolete URL configuration columns. Never edit the Android app or its `main` branch for backend deployment.
 
-Never commit credentials or tokens. The Android app's `main` branch is not modified by this backend work.
+## Authorization
 
-
-## SSSTik integration boundary
-
-`https://ssstik.io/` is currently treated as an external website, not as a supported backend API. Its public page documents a browser form workflow, but no supported public API contract was found. VELOZA does not automate undocumented form posts, CAPTCHA tokens, or browser challenge headers. Built-in TEST MODE remains the end-to-end backend test until SSSTik provides an authorized API or explicitly permitted integration method. Only download content you own or have permission to save.
+Only process public TikTok content that you own or have permission to save. Private posts, unavailable posts, or provider-rejected URLs will return an explicit error; the Worker does not bypass access controls.
