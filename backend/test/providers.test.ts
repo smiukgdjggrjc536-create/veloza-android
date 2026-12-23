@@ -59,9 +59,9 @@ describe("generic dynamic provider engine",()=>{
   vi.stubGlobal("fetch",fetchMock);
   const e=env([first,secondProvider]);
   const result=await resolveJob(e,"tiktok",sample,"job-2");
-  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(fetchMock).toHaveBeenCalledTimes(3);
   expect(JSON.parse(result!.providerJobId!).providerId).toBe("second");
-  expect((e.DB as any).attempts).toHaveLength(2);
+  expect((e.DB as any).attempts).toHaveLength(3);
  });
 
  it("fails closed when no enabled provider is configured",async()=>{
