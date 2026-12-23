@@ -71,6 +71,11 @@ async function requestProvider(env:Env,p:ProviderRow,inputUrl:string){
 export async function resolveJob(env:Env,source:Source,inputUrl:string,jobId:string){
  if(isTestMode(env))throw new Error("LIVE_PROVIDER_MODE_REQUIRED");
  if(source!=="tiktok")return null;
+ const builtinKeys=!!env.BOXLAND_API_KEY||!!env.TIKULTRA_API_KEY;
+ if(builtinKeys){
+  const {resolveBuiltinTikTok}=await import("./builtin-providers");
+  return await resolveBuiltinTikTok(env,inputUrl,jobId,recordAttempt);
+ }
  const candidates=await env.DB.prepare("SELECT * FROM provider_integrations WHERE source=? AND enabled=1 ORDER BY priority ASC,created_at ASC").bind(source).all<ProviderRow>();
  const providers=candidates.results||[];
  if(!providers.length)throw new Error("PROVIDER_NOT_CONFIGURED");
