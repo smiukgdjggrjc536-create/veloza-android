@@ -56,4 +56,15 @@ For an existing D1 database, apply migrations in order. Migration `0008_generic_
 
 ## Deployment
 
-Deploy from `backend/` with Wrangler after CI succeeds and D1 migrations have been applied. The Worker remains `veloza-backend`; preserve the existing D1 binding and Filebase settings. Do not report a live provider success until an actual configured provider API test returns real options.
+Run these from the repository's `backend/` directory after reviewing the existing remote migration state:
+
+```bash
+npx wrangler d1 migrations list veloza-db --remote
+npx wrangler d1 migrations apply veloza-db --remote
+npx wrangler secret put VELOZA_APP_API_KEY
+npx wrangler deploy
+```
+
+Only apply migrations that are pending in the remote D1 history. Keep the existing Worker name, D1 binding/database ID, cron trigger, Filebase settings and Gemini secrets. Add each provider credential as a Worker Secret whose name matches the `VELOZA_PROVIDER_...` reference saved in the Admin Panel.
+
+The Worker remains `veloza-backend`. Do not report a live provider success until an actual configured provider API test returns real options.
