@@ -223,23 +223,76 @@ private fun SharedMediaPanel(sharedText: String, onClose: () -> Unit) {
         sharedText.isBlank() -> "Shared media"
         else -> "Media link"
     }
-    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 22.dp).padding(bottom = 30.dp)) {
-        Text(source, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(6.dp))
-        Text("Review your shared link", color = Muted)
-        Spacer(Modifier.height(16.dp))
-        Surface(color = Raised, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-            Text(sharedText.ifBlank { "No link was shared." }, Modifier.padding(15.dp), color = Color.White)
+    var selectedTab by remember { mutableStateOf("Video") }
+    var selectedQuality by remember { mutableStateOf("720p") }
+    val options = if (selectedTab == "Audio") listOf("High · 320 kbps", "Standard · 128 kbps") else listOf("1080p · Full HD", "720p · HD", "480p · SD", "360p · SD")
+    Column(
+        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Download options", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(source, color = Muted, style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton(onClick = onClose) { Text("Close") }
         }
-        Spacer(Modifier.height(16.dp))
+        Surface(color = Raised, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+                Box(Modifier.size(58.dp).background(Panel, RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Download, null, tint = Accent, modifier = Modifier.size(28.dp))
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Shared media", fontWeight = FontWeight.SemiBold)
+                    Text("Choose a format and quality", color = Muted, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().background(Raised, RoundedCornerShape(14.dp)).padding(4.dp)) {
+            listOf("Video", "Audio").forEach { tab ->
+                val selected = selectedTab == tab
+                Surface(
+                    onClick = { selectedTab = tab; selectedQuality = if (tab == "Audio") "High · 320 kbps" else "720p" },
+                    color = if (selected) Accent else Color.Transparent,
+                    shape = RoundedCornerShape(11.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(Modifier.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                        Text(tab, color = Color.White, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+        Text(if (selectedTab == "Video") "VIDEO QUALITY" else "AUDIO QUALITY", color = Muted, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        options.forEach { option ->
+            val selected = selectedQuality == option
+            Surface(
+                onClick = { selectedQuality = option },
+                color = if (selected) Color(0xFF1C2B43) else Raised,
+                shape = RoundedCornerShape(14.dp),
+                border = if (selected) androidx.compose.foundation.BorderStroke(1.dp, Accent) else null,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(Modifier.padding(horizontal = 15.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(option, fontWeight = FontWeight.SemiBold)
+                        Text(if (selectedTab == "Video") "Demo selection" else "Demo selection", color = Muted, style = MaterialTheme.typography.labelSmall)
+                    }
+                    RadioButton(selected = selected, onClick = { selectedQuality = option }, colors = RadioButtonDefaults.colors(selectedColor = Accent))
+                }
+            }
+        }
         Text(
-            if (source == "Media link") "Only supported direct media files can be downloaded in this version."
-            else "Download options will appear when a supported download service is available.",
-            color = Muted, style = MaterialTheme.typography.bodyMedium
+            "Preview mode — real download options will appear when your download service is connected.",
+            color = Muted, style = MaterialTheme.typography.bodySmall
         )
-        Spacer(Modifier.height(18.dp))
-        Button(onClick = onClose, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp)) {
-            Text("Done")
+        Button(
+            onClick = {},
+            enabled = false,
+            modifier = Modifier.fillMaxWidth().height(54.dp),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Text("Download unavailable in preview")
         }
     }
 }
