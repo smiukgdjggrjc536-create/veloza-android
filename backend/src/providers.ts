@@ -91,10 +91,14 @@ function fastSaverDownloadHost(raw:string){
  }catch{return false}
 }
 export async function getFastSaverSourceScope(env:Env):Promise<"youtube"|"tiktok"|"mixed">{
- await env.DB.prepare("CREATE TABLE IF NOT EXISTS provider_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL, updated_at TEXT NOT NULL)").run();
- const row=await env.DB.prepare("SELECT setting_value FROM provider_settings WHERE setting_key='fastsaver_source_scope'").first<any>();
- const value=String(row?.setting_value||"mixed");
- return value==="youtube"||value==="tiktok"?value:"mixed";
+ try{
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS provider_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL, updated_at TEXT NOT NULL)").run();
+  const statement=env.DB.prepare("SELECT setting_value FROM provider_settings WHERE setting_key='fastsaver_source_scope'") as any;
+  if(typeof statement.first!=="function")return "mixed";
+  const row=await statement.first();
+  const value=String(row?.setting_value||"mixed");
+  return value==="youtube"||value==="tiktok"?value:"mixed";
+ }catch{return "mixed"}
 }
 export async function setFastSaverSourceScope(env:Env,scope:"youtube"|"tiktok"|"mixed"){
  await env.DB.prepare("CREATE TABLE IF NOT EXISTS provider_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL, updated_at TEXT NOT NULL)").run();
