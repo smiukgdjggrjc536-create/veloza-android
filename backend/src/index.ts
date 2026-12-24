@@ -155,13 +155,17 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
   if(url.pathname==="/admin/engine/history"&&req.method==="GET") {
     const limit=Math.min(100,Math.max(1,Number(url.searchParams.get("limit")||50)));
     const offset=Math.max(0,Number(url.searchParams.get("offset")||0));
-    const count=await env.DB.prepare("SELECT COUNT(*) AS total FROM jobs").first<any>();
-    const rows=await env.DB.prepare(`SELECT j.id,j.source,j.input_url,j.status,j.created_at,j.updated_at,j.expires_at,j.error_code,j.selected_option_id,
-      (SELECT COUNT(*) FROM provider_attempts pa WHERE pa.job_id=j.id) AS attempt_count,
-      (SELECT pa.provider FROM provider_attempts pa WHERE pa.job_id=j.id ORDER BY pa.started_at DESC LIMIT 1) AS provider,
-      (SELECT pa.outcome FROM provider_attempts pa WHERE pa.job_id=j.id ORDER BY pa.started_at DESC LIMIT 1) AS provider_outcome,
-      (SELECT dr.status FROM download_records dr WHERE dr.job_id=j.id ORDER BY dr.created_at DESC LIMIT 1) AS download_status
-      FROM jobs j ORDER BY j.created_at DESC,j.id DESC LIMIT ? OFFSET ?`).bind(limit,offset).all<any>();
+    const count=await env.DB.prepare(`SELECT
+      (SELECT COUNT(*) FROM jobs)+(SELECT COUNT(*) FROM provider_attempts)+(SELECT COUNT(*) FROM download_records)+(SELECT COUNT(*) FROM job_errors) AS total`).first<any>();
+    const rows=await env.DB.prepare(`SELECT * FROM (
+      SELECT id AS event_id,id AS job_id,'job' AS event_type,source AS detail,status,created_at AS event_at,error_code FROM jobs
+      UNION ALL
+      SELECT id AS event_id,job_id,'provider_attempt' AS event_type,provider AS detail,outcome AS status,started_at AS event_at,error_code FROM provider_attempts
+      UNION ALL
+      SELECT id AS event_id,job_id,'download' AS event_type,provider||' · '||option_id AS detail,status,created_at AS event_at,NULL AS error_code FROM download_records
+      UNION ALL
+      SELECT id AS event_id,job_id,'job_error' AS event_type,source AS detail,'failed' AS status,created_at AS event_at,error_code FROM job_errors
+    ) ORDER BY event_at DESC,event_id DESC LIMIT ? OFFSET ?`).bind(limit,offset).all<any>();
     return json({total:Number(count?.total||0),limit,offset,hasMore:offset+(rows.results||[]).length<Number(count?.total||0),history:rows.results||[]});
   }
   if(url.pathname==="/admin/overview"&&req.method==="GET") {
