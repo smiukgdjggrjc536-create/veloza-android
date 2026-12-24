@@ -1,7 +1,7 @@
 import type { Env, Source } from "./types";
 import { json, now, makeId, makeToken, validToken, readJson, validSourceUrl, isTestMode, hashAdminPassword, verifyAdminPassword, hmac } from "./security";
 import { resolveJob, selectOption } from "./providers";
-import { checkFilebase, deleteStoredObject, listTemporaryObjects, createAdminDownloadUrl, uploadAdminFile } from "./storage";
+import { checkFilebase, deleteStoredObject, listTemporaryObjects, getStorageSummary, createAdminDownloadUrl, uploadAdminFile } from "./storage";
 import { testGemini, testBrowser } from "./automation";
 import { providerAdminRoutes } from "./provider-admin";
 const sourceOk=(s:string):s is Source=>/^[a-z0-9][a-z0-9_-]{1,39}$/.test(s);
@@ -109,6 +109,16 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
     if(!(file instanceof File))return json({error:"UPLOAD_FILE_REQUIRED"},400);
     try{return json(await uploadAdminFile(env,file),201)}
     catch(e){return json({error:e instanceof Error?e.message:"STORAGE_UPLOAD_FAILED"},400)}
+  }
+  if(url.pathname==="/admin/storage/summary"&&req.method==="GET") {
+    try {
+      const [storage,dbCounts,dbSize]=await Promise.all([
+        getStorageSummary(env),
+        env.DB.prepare("SELECT (SELECT COUNT(*) FROM jobs) AS jobs,(SELECT COUNT(*) FROM provider_attempts) AS provider_attempts,(SELECT COUNT(*) FROM download_records) AS downloads,(SELECT COUNT(*) FROM job_errors) AS errors,(SELECT COUNT(*) FROM provider_integrations) AS provider_configs").first<any>(),
+        env.DB.prepare("SELECT page_count AS pages,page_size AS page_size,(page_count*page_size) AS allocated_bytes,freelist_count AS free_pages,(freelist_count*page_size) AS free_page_bytes FROM pragma_page_count(),pragma_page_size(),pragma_freelist_count()").first<any>().catch(()=>null)
+      ]);
+      return json({ok:true,storage,database:{counts:dbCounts||{},pages:dbSize?.pages??null,pageSize:dbSize?.page_size??null,allocatedBytes:dbSize?.allocated_bytes??null,freePageBytes:dbSize?.free_page_bytes??null,measurement:dbSize?"SQLite page allocation":"D1 page statistics unavailable through this query"}});
+    } catch(e) { return json({ok:false,error:e instanceof Error?e.message:"STORAGE_SUMMARY_FAILED"},502); }
   }
   if(url.pathname==="/admin/storage/objects"&&req.method==="GET") {
     const objects=await listTemporaryObjects(env,50);
