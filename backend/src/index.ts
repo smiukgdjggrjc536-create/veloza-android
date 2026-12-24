@@ -133,6 +133,37 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
     try { const status=await checkFilebase(env); return json({ok:true,...status}); }
     catch(e) { return json({ok:false,error:e instanceof Error?e.message:"FILEBASE_CHECK_FAILED"},503); }
   }
+  if(url.pathname==="/admin/engine/provider-test"&&req.method==="POST") {
+    const key=String(env.FASTSAVER_API_KEY||"");
+    if(!key)return json({ok:false,status:"not_configured",message:"FastSaverAPI key is not configured."},503);
+    try {
+      const response=await fetch("https://api.fastsaver.io/v1/balance",{headers:{"X-Api-Key":key,"Accept":"application/json"},signal:AbortSignal.timeout(12000)});
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok||data?.ok!==true)return json({ok:false,status:response.status===401?"invalid_key":response.status===429?"rate_limited":"unavailable",message:response.status===401?"FastSaverAPI rejected the configured key.":response.status===429?"FastSaverAPI rate limit reached.":"FastSaverAPI connection could not be verified."},502);
+      return json({ok:true,status:"live",provider:"FastSaverAPI",credits:Number.isFinite(Number(data.credits))?Number(data.credits):null,plan:typeof data.plan==="string"?data.plan:null,rpmLimit:Number.isFinite(Number(data.rpm_limit))?Number(data.rpm_limit):null,checkedAt:now()});
+    } catch {
+      return json({ok:false,status:"unavailable",message:"FastSaverAPI could not be reached. Try again shortly."},502);
+    }
+  }
+  if(url.pathname==="/admin/engine/overview"&&req.method==="GET") {
+    const since=new Date(Date.now()-24*60*60*1000).toISOString();
+    const rows=await env.DB.prepare("SELECT status,COUNT(*) AS count FROM jobs WHERE created_at>=? GROUP BY status").bind(since).all<any>();
+    const totals:Record<string,number>={processing:0,awaiting_selection:0,ready:0,unsupported:0,failed:0};
+    for(const row of rows.results||[])totals[row.status]=Number(row.count)||0;
+    return json({window:"24h",since,until:now(),total:Object.values(totals).reduce((a,b)=>a+b,0),totals,provider:{name:"FastSaverAPI",configured:!!env.FASTSAVER_API_KEY,mode:isTestMode(env)?"test":"live"}});
+  }
+  if(url.pathname==="/admin/engine/history"&&req.method==="GET") {
+    const limit=Math.min(100,Math.max(1,Number(url.searchParams.get("limit")||50)));
+    const offset=Math.max(0,Number(url.searchParams.get("offset")||0));
+    const count=await env.DB.prepare("SELECT COUNT(*) AS total FROM jobs").first<any>();
+    const rows=await env.DB.prepare(`SELECT j.id,j.source,j.input_url,j.status,j.created_at,j.updated_at,j.expires_at,j.error_code,j.selected_option_id,
+      (SELECT COUNT(*) FROM provider_attempts pa WHERE pa.job_id=j.id) AS attempt_count,
+      (SELECT pa.provider FROM provider_attempts pa WHERE pa.job_id=j.id ORDER BY pa.started_at DESC LIMIT 1) AS provider,
+      (SELECT pa.outcome FROM provider_attempts pa WHERE pa.job_id=j.id ORDER BY pa.started_at DESC LIMIT 1) AS provider_outcome,
+      (SELECT dr.status FROM download_records dr WHERE dr.job_id=j.id ORDER BY dr.created_at DESC LIMIT 1) AS download_status
+      FROM jobs j ORDER BY j.created_at DESC,j.id DESC LIMIT ? OFFSET ?`).bind(limit,offset).all<any>();
+    return json({total:Number(count?.total||0),limit,offset,hasMore:offset+(rows.results||[]).length<Number(count?.total||0),history:rows.results||[]});
+  }
   if(url.pathname==="/admin/overview"&&req.method==="GET") {
     const [counts,recent]=await Promise.all([
       env.DB.prepare("SELECT status,COUNT(*) AS count FROM jobs GROUP BY status").all<any>(),
@@ -286,7 +317,7 @@ export default { async scheduled(_event:ScheduledEvent,env:Env,ctx:ExecutionCont
   const url=new URL(req.url);
   try {
     if(req.method==="OPTIONS") return new Response(null,{status:204,headers:{"access-control-allow-origin":"*","access-control-allow-methods":"GET,POST,PUT,DELETE,OPTIONS","access-control-allow-headers":"content-type,authorization,x-veloza-api-key"}});
-    const isAdminApi=url.pathname==="/admin/provider-manager"||url.pathname==="/admin/login"||url.pathname==="/admin/password"||url.pathname==="/admin/config"||url.pathname==="/admin/session"||url.pathname==="/admin/logout"||url.pathname==="/admin/overview"||url.pathname==="/admin/providers"||url.pathname.startsWith("/admin/storage")||url.pathname.startsWith("/admin/providers/")||url.pathname.startsWith("/admin/automation");
+    const isAdminApi=url.pathname==="/admin/provider-manager"||url.pathname==="/admin/login"||url.pathname==="/admin/password"||url.pathname==="/admin/config"||url.pathname==="/admin/session"||url.pathname==="/admin/logout"||url.pathname==="/admin/overview"||url.pathname.startsWith("/admin/engine/")||url.pathname==="/admin/providers"||url.pathname.startsWith("/admin/storage")||url.pathname.startsWith("/admin/providers/")||url.pathname.startsWith("/admin/automation");
     let res:Response;
     if(isAdminApi) res=await adminRoutes(req,env,url);
     else if((url.pathname==="/"||url.pathname==="/admin"||url.pathname==="/admin/")&&req.method==="GET") {
