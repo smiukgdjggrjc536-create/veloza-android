@@ -76,13 +76,15 @@ async function ensureFastSaverTables(env:Env){
  await env.DB.prepare("CREATE TABLE IF NOT EXISTS fastsaver_usage (id TEXT PRIMARY KEY, secret_name TEXT NOT NULL, job_id TEXT NOT NULL, source TEXT NOT NULL, action TEXT NOT NULL, credits REAL, outcome TEXT NOT NULL, created_at TEXT NOT NULL)").run();
 }
 async function getFastSaverAccounts(env:Env){
+ const configured=FASTSAVER_SECRET_NAMES.flatMap((secretName,index)=>String(env[secretName]||"").trim()?[{secretName,index}]:[]);
+ if(!configured.length)return [];
  await ensureFastSaverTables(env);
- const rows=await env.DB.prepare("SELECT * FROM fastsaver_account_config").all<any>();
+ const statement=env.DB.prepare("SELECT * FROM fastsaver_account_config") as any;
+ const rows=typeof statement.all==="function"?await statement.all():{results:[]};
  const configs=new Map((rows.results||[]).map((r:any)=>[r.secret_name,r]));
- return FASTSAVER_SECRET_NAMES.flatMap((secretName,index)=>{
-  if(!String(env[secretName]||"").trim())return [];
+ return configured.map(({secretName,index})=>{
   const c=configs.get(secretName) as any;
-  return [{secretName,label:"FastSaverAPI · Account "+(index+1),configured:true,enabled:c?!!c.enabled:true,sourceScope:c?.source_scope||"mixed",priority:Number(c?.priority??(index+1)*10),dailyLimit:Number(c?.daily_limit||0),monthlyLimit:Number(c?.monthly_limit||0)}];
+  return {secretName,label:"FastSaverAPI · Account "+(index+1),configured:true,enabled:c?!!c.enabled:true,sourceScope:c?.source_scope||"mixed",priority:Number(c?.priority??(index+1)*10),dailyLimit:Number(c?.daily_limit||0),monthlyLimit:Number(c?.monthly_limit||0)};
  });
 }
 async function recordFastSaverUsage(env:Env,secretName:string,jobId:string,source:string,action:string,credits:number|null,outcome:string){
@@ -90,6 +92,7 @@ async function recordFastSaverUsage(env:Env,secretName:string,jobId:string,sourc
 }
 async function chooseFastSaverAccount(env:Env,source:string){
  const accounts=await getFastSaverAccounts(env);
+ if(!accounts.length)throw new Error("FASTSAVER_SECRET_NOT_CONFIGURED");
  for(const a of accounts.sort((x,y)=>x.priority-y.priority)){
   if(!a.enabled||(a.sourceScope!=="mixed"&&a.sourceScope!==source))continue;
   const usage=await env.DB.prepare("SELECT SUM(CASE WHEN created_at>=? THEN 1 ELSE 0 END) AS today, SUM(CASE WHEN created_at>=? THEN 1 ELSE 0 END) AS month FROM fastsaver_usage WHERE secret_name=? AND outcome='success'").bind(new Date(Date.now()-86400000).toISOString(),new Date(new Date().getFullYear(),new Date().getMonth(),1).toISOString(),a.secretName).first<any>();
