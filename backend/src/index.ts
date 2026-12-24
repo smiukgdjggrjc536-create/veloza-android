@@ -188,7 +188,7 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
     return json({totals,total:Object.values(totals).reduce((a,b)=>a+b,0),recent:recent.results||[]});
   }
   if(url.pathname==="/admin/config"&&req.method==="GET") {
-    const rows=await env.DB.prepare("SELECT id,name,source,priority,enabled,secret_env_name FROM provider_integrations ORDER BY source,priority").all<any>();
+    const rows=await env.DB.prepare("SELECT p.id,p.name,p.source,p.priority,p.enabled,p.secret_env_name,(SELECT MAX(pa.started_at) FROM provider_attempts pa WHERE lower(pa.provider)=lower(p.name) OR lower(pa.provider)=lower(p.source)) AS last_used_at,(SELECT COUNT(*) FROM provider_attempts pa WHERE lower(pa.provider)=lower(p.name) OR lower(pa.provider)=lower(p.source)) AS usage_count FROM provider_integrations p ORDER BY p.source,p.priority").all<any>();
     const integrations=rows.results||[];
     return json({
       testMode:isTestMode(env),
@@ -196,7 +196,7 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
         tiktok:{displayName:"TikTok",enabled:!!env.FASTSAVER_API_KEY,provider:"FastSaverAPI"},
         youtube:{displayName:"YouTube",enabled:!!env.FASTSAVER_API_KEY,provider:"FastSaverAPI"}
       },
-      integrations:integrations.map(p=>({id:p.id,name:p.name,source:p.source,priority:p.priority,enabled:!!p.enabled,secretConfigured:!!(p.secret_env_name&&env[p.secret_env_name])})),
+      integrations:integrations.map(p=>({id:p.id,name:p.name,source:p.source,priority:p.priority,enabled:!!p.enabled,secretConfigured:!!(p.secret_env_name&&env[p.secret_env_name]),lastUsedAt:p.last_used_at||null,usageCount:Number(p.usage_count||0)})),
       storage:{filebaseConfigured:!!(env.FILEBASE_ACCESS_KEY&&env.FILEBASE_SECRET_KEY),bucket:"veloza-media"}
     });
   }
