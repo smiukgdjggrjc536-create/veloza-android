@@ -1,4 +1,4 @@
-import { S3Client, HeadBucketCommand, PutObjectCommand, DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
+import { S3Client, HeadBucketCommand, PutObjectCommand, CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand, AbortMultipartUploadCommand, DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import type { Env } from "./types";
 
@@ -26,10 +26,10 @@ export async function storeProviderMedia(env: Env, sourceUrl: string, jobId: str
   const upstream = await fetch(sourceUrl, { method: "GET", headers: requestHeaders, redirect: "manual", signal: AbortSignal.timeout(10 * 60 * 1000) });
   if (!upstream.ok || !upstream.body) throw new Error("MEDIA_SOURCE_UNAVAILABLE");
   const headerLength = upstream.headers.get("content-length");
-  const declaredLength = headerLength ? Number(headerLength) : 0;
-  if (!headerLength || !Number.isSafeInteger(declaredLength) || declaredLength <= 0 || declaredLength > MAX_MEDIA_BYTES) {
+  const declaredLength = headerLength === null ? null : Number(headerLength);
+  if (headerLength !== null && (!Number.isSafeInteger(declaredLength) || declaredLength! <= 0 || declaredLength! > MAX_MEDIA_BYTES)) {
     await upstream.body.cancel();
-    throw new Error(headerLength ? "MEDIA_SIZE_UNSUPPORTED" : "MEDIA_SIZE_UNKNOWN");
+    throw new Error("MEDIA_SIZE_UNSUPPORTED");
   }
   const responseType = (upstream.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
   const actualType = (!responseType || responseType === "application/octet-stream") ? (mimeType || responseType || "application/octet-stream") : responseType;
@@ -39,22 +39,82 @@ export async function storeProviderMedia(env: Env, sourceUrl: string, jobId: str
   }
   const extension = actualType === "video/mp4" ? "mp4" : actualType === "audio/mp4" ? "m4a" : actualType === "audio/mpeg" ? "mp3" : actualType === "video/webm" ? "webm" : "bin";
   const key = `temporary/${new Date().toISOString().slice(0,10)}/${jobId}.${extension}`;
+  const partSize = 8 * 1024 * 1024;
+  let uploadId: string | undefined;
+  const completedParts: Array<{ ETag: string; PartNumber: number }> = [];
+  const buffered: Uint8Array[] = [];
+  let bufferedBytes = 0;
+  let totalBytes = 0;
+  const takeBuffered = (length: number) => {
+    const output = new Uint8Array(length);
+    let offset = 0;
+    while (offset < length) {
+      const first = buffered[0];
+      const take = Math.min(first.byteLength, length - offset);
+      output.set(first.subarray(0, take), offset);
+      offset += take;
+      bufferedBytes -= take;
+      if (take === first.byteLength) buffered.shift();
+      else buffered[0] = first.subarray(take);
+    }
+    return output;
+  };
   try {
-    // Stream known-length media directly to S3; do not buffer large files in Worker memory.
-    const body: any = upstream.body;
-    const length = declaredLength;
-    await client.send(new PutObjectCommand({
-      Bucket: BUCKET, Key: key, Body: body, ContentLength: length,
-      ContentType: actualType, CacheControl: "private, max-age=0, no-store",
+    const created = await client.send(new CreateMultipartUploadCommand({
+      Bucket: BUCKET, Key: key, ContentType: actualType, CacheControl: "private, max-age=0, no-store",
       Metadata: { "veloza-job-id": jobId, "expires-at": new Date(Date.now() + 30 * 60 * 1000).toISOString() }
+    }));
+    uploadId = created.UploadId;
+    if (!uploadId) throw new Error("STORAGE_MULTIPART_INIT_FAILED");
+    const reader = upstream.body.getReader();
+    const uploadPart = async (bytes: Uint8Array) => {
+      const partNumber = completedParts.length + 1;
+      const result = await client.send(new UploadPartCommand({
+        Bucket: BUCKET, Key: key, UploadId: uploadId!, PartNumber: partNumber,
+        Body: bytes, ContentLength: bytes.byteLength
+      }));
+      if (!result.ETag) throw new Error("STORAGE_MULTIPART_PART_FAILED");
+      completedParts.push({ ETag: result.ETag, PartNumber: partNumber });
+    };
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (!value?.byteLength) continue;
+        let offset = 0;
+        while (offset < value.byteLength) {
+          const remainingAllowance = MAX_MEDIA_BYTES - totalBytes;
+          if (remainingAllowance <= 0) throw new Error("MEDIA_SIZE_UNSUPPORTED");
+          const take = Math.min(value.byteLength - offset, remainingAllowance);
+          buffered.push(value.subarray(offset, offset + take));
+          bufferedBytes += take;
+          totalBytes += take;
+          offset += take;
+          if (totalBytes > MAX_MEDIA_BYTES) throw new Error("MEDIA_SIZE_UNSUPPORTED");
+          if (bufferedBytes >= partSize) await uploadPart(takeBuffered(partSize));
+        }
+        if (value.byteLength > MAX_MEDIA_BYTES - (totalBytes - value.byteLength)) throw new Error("MEDIA_SIZE_UNSUPPORTED");
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    if (totalBytes <= 0) throw new Error("MEDIA_SIZE_UNKNOWN");
+    if (declaredLength !== null && declaredLength !== totalBytes) throw new Error("MEDIA_SIZE_MISMATCH");
+    if (bufferedBytes > 0) await uploadPart(takeBuffered(bufferedBytes));
+    await client.send(new CompleteMultipartUploadCommand({
+      Bucket: BUCKET, Key: key, UploadId: uploadId,
+      MultipartUpload: { Parts: completedParts }
     }));
     const expiresIn = 600;
     const downloadUrl = await getSignedUrl(client, new GetObjectCommand({
       Bucket: BUCKET, Key: key, ResponseContentType: actualType
     }), { expiresIn });
-    return { key, downloadUrl, expiresAt: new Date(Date.now() + expiresIn * 1000).toISOString(), contentType: actualType, size: length };
+    return { key, downloadUrl, expiresAt: new Date(Date.now() + expiresIn * 1000).toISOString(), contentType: actualType, size: totalBytes };
   } catch (error) {
     try { await upstream.body.cancel(); } catch {}
+    if (uploadId) {
+      try { await client.send(new AbortMultipartUploadCommand({ Bucket: BUCKET, Key: key, UploadId: uploadId })); } catch {}
+    }
     throw error;
   }
 }
