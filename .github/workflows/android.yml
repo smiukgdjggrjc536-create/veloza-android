@@ -2,9 +2,9 @@ name: Android CI
 
 on:
   push:
-    branches: [main, "dev/**", "integration/android-backend-test-readiness"]
+    branches: [main, "dev/**", "integration/**", "fix/**"]
   pull_request:
-    branches: [main]
+    branches: [main, "integration/**", "fix/**"]
   workflow_dispatch:
 
 permissions:

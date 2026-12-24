@@ -34,13 +34,13 @@ object BackendApi {
     }
 
     suspend fun createJob(source: String, videoUrl: String): BackendJob = withContext(Dispatchers.IO) {
-        parseJob(request("/v1/jobs", "POST", JSONObject().put("source", source).put("url", videoUrl)))
+        parseJob(request("/v1/jobs", "POST", JSONObject().put("source", source).put("url", videoUrl), readTimeoutMs = 180_000))
     }
 
     suspend fun selectOption(jobId: String, optionId: String): String = withContext(Dispatchers.IO) {
-        val result = request("/v1/jobs/$jobId/select", "POST", JSONObject().put("optionId", optionId))
+        val result = request("/v1/jobs/$jobId/select", "POST", JSONObject().put("optionId", optionId), readTimeoutMs = 240_000)
         result.optString("downloadUrl").takeIf { it.startsWith("https://") }
-            ?: throw IllegalStateException("সার্ভার নিরাপদ download link দেয়নি।")
+            ?: throw IllegalStateException("The server did not return a secure download link.")
     }
 
     suspend fun getJob(jobId: String): BackendJob = withContext(Dispatchers.IO) {
@@ -51,11 +51,11 @@ object BackendApi {
         request("/v1/jobs/$jobId/cancel", "POST", JSONObject()).optString("status", "cancelled")
     }
 
-    private fun request(path: String, method: String, body: JSONObject?): JSONObject {
+    private fun request(path: String, method: String, body: JSONObject?, readTimeoutMs: Int = 15_000): JSONObject {
         val connection = (URL(BASE_URL + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 12000
-            readTimeout = 15000
+            readTimeout = readTimeoutMs
             instanceFollowRedirects = false
             setRequestProperty("Accept", "application/json")
             if (body != null) {
@@ -71,7 +71,7 @@ object BackendApi {
             val responseText = (if (code in 200..299) connection.inputStream else connection.errorStream)
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
             val json = runCatching { JSONObject(responseText) }
-                .getOrElse { throw IllegalStateException("সার্ভার থেকে সঠিক response পাওয়া যায়নি।") }
+                .getOrElse { throw IllegalStateException("The server returned an invalid response.") }
             if (code !in 200..299) {
                 throw IllegalStateException(json.optString("error").ifBlank { "HTTP_$code" })
             }
