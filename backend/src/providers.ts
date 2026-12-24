@@ -99,7 +99,8 @@ export async function resolveJob(env:Env,source:Source,inputUrl:string,jobId:str
   if(source==="youtube"){
    if(!validYoutubeUrl(inputUrl))throw new Error("INVALID_SOURCE_URL");
    const info=await fastSaverRequest(env,"/v1/youtube/info?url="+encodeURIComponent(inputUrl));
-   if(info?.ok!==true)throw new Error(String(info?.detail||"FASTSAVER_INFO_FAILED").slice(0,120));\n   if(!Array.isArray(info.formats))throw new Error("FASTSAVER_FORMATS_UNAVAILABLE");
+   if(info?.ok!==true)throw new Error(String(info?.detail||"FASTSAVER_INFO_FAILED").slice(0,120));
+    if(!Array.isArray(info.formats))throw new Error("FASTSAVER_FORMATS_UNAVAILABLE");
    for(const f of info.formats){
     const format=String(f?.format||"");
     if(!format||!["video","audio"].includes(String(f?.type||"")))continue;
@@ -138,7 +139,8 @@ export async function selectOption(env:Env,source:Source,job:any,optionId:string
  if(source==="youtube"){
   const format=option.id.slice(3).replace(/_/g,"");
   const data=await fastSaverRequest(env,"/v1/youtube/download",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({url:state.url,format})});
-  if(data?.ok!==true)throw new Error(String(data?.detail||"FASTSAVER_DOWNLOAD_FAILED").slice(0,120));\n  downloadUrl=String(data.download_url||"");
+  if(data?.ok!==true)throw new Error(String(data?.detail||"FASTSAVER_DOWNLOAD_FAILED").slice(0,120));
+   downloadUrl=String(data.download_url||"");
   if(!downloadUrl||!fastSaverDownloadHost(downloadUrl))throw new Error("FASTSAVER_DOWNLOAD_URL_INVALID");
  }
  if(!fastSaverDownloadHost(downloadUrl))throw new Error("FASTSAVER_DOWNLOAD_URL_INVALID");
