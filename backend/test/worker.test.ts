@@ -114,7 +114,7 @@ describe("VELOZA Worker live provider and job flow",()=>{
     expect(response.status).toBe(502);
     expect((await response.json() as any).error).toBe("PROVIDER_NOT_CONFIGURED");
   });
-  it("keeps YouTube deferred and rejects unknown provider IDs",async()=>{
+  it("requires configured YouTube engine secrets and rejects unknown provider IDs",async()=>{
     const env=testEnv();
     const created=await worker.fetch(new Request("https://veloza.test/v1/jobs",{method:"POST",
       headers:{"content-type":"application/json"},body:JSON.stringify({source:"youtube",url:"https://youtu.be/demo123"})}),env);
