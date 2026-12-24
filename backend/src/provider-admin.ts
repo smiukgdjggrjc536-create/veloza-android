@@ -17,7 +17,7 @@ const clean=(body:any,env:Env)=>{
  const endpoint=allowedEndpoint(String(body.endpoint||""),env);
  const method=String(body.method||"GET").toUpperCase();
  if(!/^[a-z0-9][a-z0-9_-]{1,39}$/.test(source))throw new Error("INVALID_SOURCE");
- if(source!=="tiktok")throw new Error("YOUTUBE_INTEGRATION_DEFERRED");
+ if(source!=="tiktok"&&source!=="youtube")throw new Error("UNSUPPORTED_PROVIDER_SOURCE");
  if(!["GET","POST"].includes(method))throw new Error("INVALID_HTTP_METHOD");
  const authHeaderName=String(body.authHeaderName||"").trim();
  const secretEnvName=String(body.secretEnvName||"").trim();
