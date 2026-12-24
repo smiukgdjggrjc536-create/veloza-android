@@ -29,11 +29,11 @@ async function load(){
   const monthly=el("input");monthly.type="number";monthly.min="0";monthly.value=String(a.monthlyLimit);
   const enabledWrap=field("Account enabled",enabled);enabledWrap.style.flexDirection="row";enabledWrap.style.alignItems="center";card.append(enabledWrap,field("Allowed sources",scope),field("Priority (lower runs first)",priority));
   const limits=el("div","grid");limits.append(field("Daily successful-call limit (0 = unlimited)",daily),field("Monthly successful-call limit (0 = unlimited)",monthly));card.append(limits);
-  const save=el("button","btn primary","Save Manage Settings");save.onclick=async()=>{save.disabled=true;try{await api("/admin/engine/accounts/"+a.secretName,{method:"PUT",body:JSON.stringify({enabled:enabled.checked,sourceScope:scope.value,priority:Number(priority.value),dailyLimit:Number(daily.value),monthlyLimit:Number(monthly.value)})});$("status").textContent=a.label+" settings saved.";await load()}catch(e){$("status").textContent=e.message}finally{save.disabled=false}};card.append(el("div","actions")).lastChild.append(save);
+  const save=el("button","btn primary","Save Manage Settings");save.onclick=async()=>{save.disabled=true;try{await api("/admin/engine/accounts/"+a.secretName,{method:"PUT",body:JSON.stringify({enabled:enabled.checked,sourceScope:scope.value,priority:Number(priority.value),dailyLimit:Number(daily.value),monthlyLimit:Number(monthly.value)})});$("status").textContent=a.label+" settings saved.";await load()}catch(e){$("status").textContent=e.message}finally{save.disabled=false}};const actions=el("div","actions");actions.append(save);card.append(actions);
   root.append(card);
  }
  const u=await api("/admin/engine/accounts/usage");const body=$("usage");body.replaceChildren();
- if(!u.usage.length){body.append(el("tr").append(el("td","","No usage recorded yet.")));}else for(const x of u.usage){const tr=el("tr");for(const v of [x.secret_name,x.source+" / "+x.action,x.credits===null?"Not available":String(x.credits),x.outcome,new Date(x.created_at).toLocaleString()])tr.append(el("td","",v));body.append(tr)}
+ if(!u.usage.length){const tr=el("tr");tr.append(el("td","","No usage recorded yet."));body.append(tr);}else for(const x of u.usage){const tr=el("tr");for(const v of [x.secret_name,x.source+" / "+x.action,x.credits===null?"Not available":String(x.credits),x.outcome,new Date(x.created_at).toLocaleString()])tr.append(el("td","",v));body.append(tr)}
  $("status").textContent="Account settings and usage refreshed.";
 }
 $("refresh").onclick=()=>load().catch(e=>$("status").textContent=e.message);load().catch(e=>$("status").textContent=e.message);
