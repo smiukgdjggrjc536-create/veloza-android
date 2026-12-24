@@ -6,19 +6,19 @@ const BUCKET = "veloza-media";
 const MAX_MEDIA_BYTES = 1024 * 1024 * 1024; // 1 GiB provider media limit
 const MAX_ADMIN_UPLOAD_BYTES = 100 * 1024 * 1024; // Keep dashboard uploads capped at 100 MiB.
 const s3For = (env: Env) => {
-  if (!env.FILEBASE_ACCESS_KEY || !env.FILEBASE_SECRET_KEY) throw new Error("FILEBASE_SECRETS_MISSING");
+  if (!env.R2_ACCOUNT_ID || !env.R2_ACCESS_KEY_ID || !env.R2_SECRET_ACCESS_KEY) throw new Error("R2_SECRETS_MISSING");
   return new S3Client({
-    endpoint: "https://s3.filebase.io",
+    endpoint: `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
     region: "auto",
     forcePathStyle: true,
-    credentials: { accessKeyId: env.FILEBASE_ACCESS_KEY, secretAccessKey: env.FILEBASE_SECRET_KEY }
+    credentials: { accessKeyId: env.R2_ACCESS_KEY_ID, secretAccessKey: env.R2_SECRET_ACCESS_KEY }
   });
 };
 
-export async function checkFilebase(env: Env) {
+export async function checkStorage(env: Env) {
   const client = s3For(env);
   await client.send(new HeadBucketCommand({ Bucket: BUCKET }));
-  return { configured: true, bucket: BUCKET, endpoint: "https://s3.filebase.io", region: "auto", private: true };
+  return { configured: true, bucket: BUCKET, endpoint: `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`, region: "auto", private: true, provider: "Cloudflare R2" };
 }
 
 export async function storeProviderMedia(env: Env, sourceUrl: string, jobId: string, mimeType: string, requestHeaders: Record<string,string> = {}) {
@@ -150,7 +150,7 @@ export async function listTemporaryObjects(env: Env, limit = 50) {
 export async function getStorageSummary(env:Env){
  const client=s3For(env);let token:string|undefined,totalBytes=0,objectCount=0,lastModified:string|null=null,pages=0;
  do{const page=await client.send(new ListObjectsV2Command({Bucket:BUCKET,MaxKeys:1000,ContinuationToken:token}));pages++;for(const item of page.Contents||[]){totalBytes+=Number(item.Size||0);objectCount++;const stamp=item.LastModified?.toISOString()||null;if(stamp&&(!lastModified||stamp>lastModified))lastModified=stamp;}token=page.IsTruncated?page.NextContinuationToken:undefined;if(pages>=10000&&token)throw new Error("STORAGE_INVENTORY_PAGE_LIMIT");}while(token);
- return {bucket:BUCKET,endpoint:"https://s3.filebase.io",objectCount,totalBytes,usedBytes:totalBytes,usedMB:Number((totalBytes/1048576).toFixed(3)),usedGB:Number((totalBytes/1073741824).toFixed(6)),lastModified,complete:true,pages,capacityBytes:null,freeBytes:null,usagePercent:null,capacityNote:"The bucket provider does not expose a fixed capacity quota through this S3 listing API; used bytes are calculated from every listed object. Free capacity and percentage are not reported rather than guessed."};
+ return {bucket:BUCKET,endpoint:`https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,objectCount,totalBytes,usedBytes:totalBytes,usedMB:Number((totalBytes/1048576).toFixed(3)),usedGB:Number((totalBytes/1073741824).toFixed(6)),lastModified,complete:true,pages,capacityBytes:null,freeBytes:null,usagePercent:null,capacityNote:"The bucket provider does not expose a fixed capacity quota through this S3 listing API; used bytes are calculated from every listed object. Free capacity and percentage are not reported rather than guessed."};
 }
 
 export async function createAdminDownloadUrl(env: Env, key: string) {

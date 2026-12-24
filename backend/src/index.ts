@@ -2,7 +2,7 @@ import "./polyfills";
 import type { Env, Source } from "./types";
 import { json, now, makeId, makeToken, validToken, readJson, validSourceUrl, isTestMode, hashAdminPassword, verifyAdminPassword, hmac } from "./security";
 import { resolveJob, selectOption, getFastSaverSourceScope, setFastSaverSourceScope, listFastSaverAccountStatus, updateFastSaverAccount } from "./providers";
-import { checkFilebase, deleteStoredObject, listTemporaryObjects, getStorageSummary, createAdminDownloadUrl, uploadAdminFile } from "./storage";
+import { checkStorage, deleteStoredObject, listTemporaryObjects, getStorageSummary, createAdminDownloadUrl, uploadAdminFile } from "./storage";
 import { testGemini, testBrowser } from "./automation";
 import { providerAdminRoutes } from "./provider-admin";
 const sourceOk=(s:string):s is Source=>/^[a-z0-9][a-z0-9_-]{1,39}$/.test(s);
@@ -161,8 +161,8 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
     } catch(e) { return json({error:e instanceof Error?e.message:"STORAGE_DELETE_FAILED"},502); }
   }
   if(url.pathname==="/admin/storage"&&req.method==="GET") {
-    try { const status=await checkFilebase(env); return json({ok:true,...status}); }
-    catch(e) { return json({ok:false,error:e instanceof Error?e.message:"FILEBASE_CHECK_FAILED"},503); }
+    try { const status=await checkStorage(env); return json({ok:true,...status}); }
+    catch(e) { return json({ok:false,error:e instanceof Error?e.message:"STORAGE_CHECK_FAILED"},503); }
   }
   if(url.pathname==="/admin/engine/provider-test"&&req.method==="POST") {
     const key=String(env.FASTSAVER_API_KEY||"");
@@ -221,7 +221,7 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
       },
       fastSaver:{sourceScope:await getFastSaverSourceScope(env)},
       integrations:integrations.map(p=>({id:p.id,name:p.name,source:p.source,priority:p.priority,enabled:!!p.enabled,secretConfigured:!!(p.secret_env_name&&env[p.secret_env_name]),lastUsedAt:p.last_used_at||null,usageCount:Number(p.usage_count||0)})),
-      storage:{filebaseConfigured:!!(env.FILEBASE_ACCESS_KEY&&env.FILEBASE_SECRET_KEY),bucket:"veloza-media"}
+      storage:{r2Configured:!!(env.R2_ACCOUNT_ID&&env.R2_ACCESS_KEY_ID&&env.R2_SECRET_ACCESS_KEY),provider:"Cloudflare R2",bucket:"veloza-media"}
     });
   }
   if(url.pathname==="/admin/providers"||url.pathname.startsWith("/admin/providers/")) return json({error:"LEGACY_PROVIDER_URL_CONFIGURATION_REMOVED"},410);
