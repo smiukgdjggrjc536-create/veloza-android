@@ -1,6 +1,6 @@
 import type { Env, Source } from "./types";
 import { json, now, makeId, makeToken, validToken, readJson, validSourceUrl, isTestMode, hashAdminPassword, verifyAdminPassword, hmac } from "./security";
-import { resolveJob, selectOption } from "./providers";
+import { resolveJob, selectOption, getFastSaverSourceScope, setFastSaverSourceScope } from "./providers";
 import { checkFilebase, deleteStoredObject, listTemporaryObjects, getStorageSummary, createAdminDownloadUrl, uploadAdminFile } from "./storage";
 import { testGemini, testBrowser } from "./automation";
 import { providerAdminRoutes } from "./provider-admin";
@@ -79,6 +79,15 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
   }
   const providerAdminResponse=await providerAdminRoutes(req,env,url);
   if(providerAdminResponse)return providerAdminResponse;
+  if(url.pathname==="/admin/engine/provider-config"&&req.method==="GET"){
+    return json({provider:"FastSaverAPI",sourceScope:await getFastSaverSourceScope(env),configured:!!env.FASTSAVER_API_KEY});
+  }
+  if(url.pathname==="/admin/engine/provider-config"&&req.method==="PUT"){
+    const body=await readJson(req,2048),scope=String(body.sourceScope||"");
+    if(!["youtube","tiktok","mixed"].includes(scope))return json({error:"INVALID_SOURCE_SCOPE"},400);
+    await setFastSaverSourceScope(env,scope as "youtube"|"tiktok"|"mixed");
+    return json({ok:true,provider:"FastSaverAPI",sourceScope:scope});
+  }
   if(url.pathname==="/admin/session"&&req.method==="GET") return json({ok:true,authenticated:true});
   if(url.pathname==="/admin/automation"&&req.method==="GET") return json({gemini:{configured:!!env.GEMINI_API_KEY,model:env.GEMINI_MODEL||"gemini-3.5-flash-lite"},browser:{configured:!!env.BROWSER,engine:"Cloudflare Browser Run / Playwright"},schedule:{task:"Temporary media cleanup and log retention",cron:"*/15 * * * *",configured:true},adapters:[]});
   if(url.pathname==="/admin/automation/runs"&&req.method==="GET") { const rows=await env.DB.prepare("SELECT id,task_name,status,started_at,finished_at,details_json,error_code FROM automation_runs ORDER BY started_at DESC LIMIT 30").all<any>(); return json({runs:rows.results||[]}); }
@@ -198,6 +207,7 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
         tiktok:{displayName:"TikTok",enabled:!!env.FASTSAVER_API_KEY,provider:"FastSaverAPI"},
         youtube:{displayName:"YouTube",enabled:!!env.FASTSAVER_API_KEY,provider:"FastSaverAPI"}
       },
+      fastSaver:{sourceScope:await getFastSaverSourceScope(env)},
       integrations:integrations.map(p=>({id:p.id,name:p.name,source:p.source,priority:p.priority,enabled:!!p.enabled,secretConfigured:!!(p.secret_env_name&&env[p.secret_env_name]),lastUsedAt:p.last_used_at||null,usageCount:Number(p.usage_count||0)})),
       storage:{filebaseConfigured:!!(env.FILEBASE_ACCESS_KEY&&env.FILEBASE_SECRET_KEY),bucket:"veloza-media"}
     });
@@ -209,10 +219,10 @@ async function publicRoutes(req:Request,env:Env,url:URL) {
   if(url.pathname==="/health") return json({ok:true,service:"veloza-backend",mode:isTestMode(env)?"test":"live",time:now()});
   // Mobile clients do not ship a shared API secret; public job creation is throttled per IP.
   if(url.pathname==="/v1/providers"&&req.method==="GET") {
-    const configured=!!env.FASTSAVER_API_KEY&&!isTestMode(env);
+    const configured=!!env.FASTSAVER_API_KEY&&!isTestMode(env),scope=await getFastSaverSourceScope(env);
     const providers=[
-      {source:"youtube",name:"YouTube",urlHosts:"youtube.com,youtu.be,m.youtube.com",enabled:configured},
-      {source:"tiktok",name:"TikTok",urlHosts:"tiktok.com,vm.tiktok.com,vt.tiktok.com,m.tiktok.com",enabled:configured}
+      {source:"youtube",name:"YouTube",urlHosts:"youtube.com,youtu.be,m.youtube.com",enabled:configured&&(scope==="mixed"||scope==="youtube")},
+      {source:"tiktok",name:"TikTok",urlHosts:"tiktok.com,vm.tiktok.com,vt.tiktok.com,m.tiktok.com",enabled:configured&&(scope==="mixed"||scope==="tiktok")}
     ];
     return json({mode:isTestMode(env)?"test":"live",providers});
   }
