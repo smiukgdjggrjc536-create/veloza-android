@@ -340,7 +340,7 @@ export default { async scheduled(_event:ScheduledEvent,env:Env,ctx:ExecutionCont
   const url=new URL(req.url);
   try {
     if(req.method==="OPTIONS") return new Response(null,{status:204,headers:{"access-control-allow-origin":"*","access-control-allow-methods":"GET,POST,PUT,DELETE,OPTIONS","access-control-allow-headers":"content-type,authorization,x-veloza-api-key"}});
-    const isAdminApi=url.pathname==="/admin/provider-manager"||url.pathname==="/admin/login"||url.pathname==="/admin/password"||url.pathname==="/admin/config"||url.pathname==="/admin/session"||url.pathname==="/admin/logout"||url.pathname==="/admin/overview"||url.pathname.startsWith("/admin/engine/")||url.pathname==="/admin/providers"||url.pathname.startsWith("/admin/storage")||url.pathname.startsWith("/admin/providers/")||url.pathname.startsWith("/admin/automation");
+    const isAdminApi=url.pathname==="/admin/provider-manager"||url.pathname==="/admin/login"||url.pathname==="/admin/password"||url.pathname==="/admin/config"||url.pathname==="/admin/session"||url.pathname==="/admin/logout"||url.pathname==="/admin/overview"||url.pathname.startsWith("/admin/engine/")||url.pathname==="/admin/providers"||url.pathname.startsWith("/admin/provider-keys")||url.pathname.startsWith("/admin/storage")||url.pathname.startsWith("/admin/providers/")||url.pathname.startsWith("/admin/automation");
     let res:Response;
     if(isAdminApi) res=await adminRoutes(req,env,url);
     else if((url.pathname==="/"||url.pathname==="/admin"||url.pathname==="/admin/")&&req.method==="GET") {
