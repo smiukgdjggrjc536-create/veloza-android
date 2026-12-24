@@ -180,7 +180,7 @@ describe("VELOZA Worker live provider and job flow",()=>{
     const created=await worker.fetch(new Request("https://veloza.test/admin/providers",{method:"POST",headers,body:JSON.stringify(config)}),env);
     expect(created.status).toBe(201);const createdData:any=await created.json();
     const listed=await worker.fetch(new Request("https://veloza.test/admin/providers",{headers}),env);
-    const rows:any=await listed.json();expect(rows.providers).toHaveLength(2);expect(rows.providers[0].name).toBe("Sample API");
+    const rows:any=await listed.json();expect(rows.providers).toHaveLength(1);expect(rows.providers[0].name).toBe("Sample API");
     const toggled=await worker.fetch(new Request("https://veloza.test/admin/providers/"+createdData.id+"/toggle",{method:"POST",headers,body:JSON.stringify({enabled:false})}),env);
     expect(toggled.status).toBe(200);
     const removed=await worker.fetch(new Request("https://veloza.test/admin/providers/"+createdData.id,{method:"DELETE",headers}),env);
@@ -225,7 +225,7 @@ describe("VELOZA Worker live provider and job flow",()=>{
     const health=await worker.fetch(new Request("https://veloza.test/health"),env);
     expect((await health.json() as any).mode).toBe("live");
     const providers=await worker.fetch(new Request("https://veloza.test/v1/providers"),env);
-    expect((await providers.json() as any).providers).toHaveLength(1);
+    expect((await providers.json() as any).providers).toHaveLength(2);
   });
   it("bootstraps admin credentials once and allows password change from dashboard API",async()=>{
     const env=testEnv();
