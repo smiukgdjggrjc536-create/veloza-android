@@ -34,11 +34,11 @@ object BackendApi {
     }
 
     suspend fun createJob(source: String, videoUrl: String): BackendJob = withContext(Dispatchers.IO) {
-        parseJob(request("/v1/jobs", "POST", JSONObject().put("source", source).put("url", videoUrl)))
+        parseJob(request("/v1/jobs", "POST", JSONObject().put("source", source).put("url", videoUrl), readTimeoutMs = 180_000))
     }
 
     suspend fun selectOption(jobId: String, optionId: String): String = withContext(Dispatchers.IO) {
-        val result = request("/v1/jobs/$jobId/select", "POST", JSONObject().put("optionId", optionId))
+        val result = request("/v1/jobs/$jobId/select", "POST", JSONObject().put("optionId", optionId), readTimeoutMs = 240_000)
         result.optString("downloadUrl").takeIf { it.startsWith("https://") }
             ?: throw IllegalStateException("The server did not return a secure download link.")
     }
@@ -51,11 +51,11 @@ object BackendApi {
         request("/v1/jobs/$jobId/cancel", "POST", JSONObject()).optString("status", "cancelled")
     }
 
-    private fun request(path: String, method: String, body: JSONObject?): JSONObject {
+    private fun request(path: String, method: String, body: JSONObject?, readTimeoutMs: Int = 15_000): JSONObject {
         val connection = (URL(BASE_URL + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 12000
-            readTimeout = 15000
+            readTimeout = readTimeoutMs
             instanceFollowRedirects = false
             setRequestProperty("Accept", "application/json")
             if (body != null) {
