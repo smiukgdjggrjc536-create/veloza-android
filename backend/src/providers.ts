@@ -132,7 +132,8 @@ async function ytRequest(env:Env,path:string,init:RequestInit={}){
  const u=new URL(path,base);
  if(u.origin!==new URL(base).origin)throw new Error("YOUTUBE_ENGINE_URL_INVALID");
  const headers=new Headers(init.headers);headers.set("X-API-Key",key);headers.set("Accept","application/json");
- const response=await fetch(u,{...init,headers,redirect:"error",signal:init.signal||AbortSignal.timeout(25000)});
+ const response=await fetch(u,{...init,headers,redirect:"manual",signal:init.signal||AbortSignal.timeout(25000)});
+ if(response.status>=300&&response.status<400)throw new Error("YOUTUBE_ENGINE_REDIRECT_BLOCKED");
  if(!response.ok)throw new Error(response.status===401||response.status===403?"YOUTUBE_ENGINE_AUTH_FAILED":response.status===429?"YOUTUBE_ENGINE_RATE_LIMITED":"YOUTUBE_ENGINE_HTTP_"+response.status);
  return response;
 }
