@@ -68,3 +68,13 @@ npx wrangler deploy
 Only apply migrations that are pending in the remote D1 history. Keep the existing Worker name, D1 binding/database ID, cron trigger, Filebase settings and Gemini secrets. Add each provider credential as a Worker Secret whose name matches the `VELOZA_PROVIDER_...` reference saved in the Admin Panel.
 
 The Worker remains `veloza-backend`. Do not report a live provider success until an actual configured provider API test returns real options.
+
+
+## YouTube engine integration
+
+The YouTube provider uses the Render `yt-dlp-host` service through the Worker only. Configure these Cloudflare Worker secrets (never put the Render key in the Android APK):
+
+- `YT_DLP_BASE_URL`: the HTTPS base URL of the Render service.
+- `YT_DLP_API_KEY`: the Render `ADMIN_API_KEY` value.
+
+The Worker requests metadata with `/get_info`, reads the completed `info.json` formats, presents supported video heights plus MP3 audio, then queues the selected `/get_video` or `/get_audio` task. It polls `/status/<task_id>` and transfers the authenticated `/files/...` result into the configured private Filebase bucket so Android DownloadManager can use a signed URL without an API-key header. Configure Filebase credentials for this delivery path. TikTok continues to use its existing provider implementation.
