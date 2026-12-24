@@ -304,11 +304,8 @@ export default { async scheduled(_event:ScheduledEvent,env:Env,ctx:ExecutionCont
           removed++;
         } catch { cleanupFailures++; }
       }
-      const retention=new Date(Date.now()-30*24*60*60*1000).toISOString();
       try {
         await env.DB.prepare("UPDATE download_records SET status='expired' WHERE status='ready' AND expires_at<=?").bind(now()).run();
-        await env.DB.prepare("DELETE FROM provider_attempts WHERE finished_at<?").bind(retention).run();
-        await env.DB.prepare("DELETE FROM job_errors WHERE created_at<?").bind(retention).run();
       } catch { cleanupFailures++; }
       await env.DB.prepare("INSERT INTO automation_runs(id,task_name,status,started_at,finished_at,details_json,error_code) VALUES(?,?,?,?,?,?,?)")
         .bind(runId,"temporary-media-cleanup",cleanupFailures?"partial":"success",started,now(),JSON.stringify({expiredFilesRemoved:removed,cleanupFailures}),cleanupFailures?"CLEANUP_PARTIAL":null).run();
