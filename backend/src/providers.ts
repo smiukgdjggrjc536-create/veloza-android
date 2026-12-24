@@ -90,9 +90,22 @@ function fastSaverDownloadHost(raw:string){
   return h.includes(".");
  }catch{return false}
 }
+export async function getFastSaverSourceScope(env:Env):Promise<"youtube"|"tiktok"|"mixed">{
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS provider_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL, updated_at TEXT NOT NULL)").run();
+ const row=await env.DB.prepare("SELECT setting_value FROM provider_settings WHERE setting_key='fastsaver_source_scope'").first<any>();
+ const value=String(row?.setting_value||"mixed");
+ return value==="youtube"||value==="tiktok"?value:"mixed";
+}
+export async function setFastSaverSourceScope(env:Env,scope:"youtube"|"tiktok"|"mixed"){
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS provider_settings (setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL, updated_at TEXT NOT NULL)").run();
+ await env.DB.prepare("INSERT INTO provider_settings(setting_key,setting_value,updated_at) VALUES('fastsaver_source_scope',?,?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value,updated_at=excluded.updated_at")
+ .bind(scope,new Date().toISOString()).run();
+}
 export async function resolveJob(env:Env,source:Source,inputUrl:string,jobId:string){
  if(isTestMode(env))throw new Error("LIVE_PROVIDER_MODE_REQUIRED");
  if(source!=="youtube"&&source!=="tiktok")return null;
+ const scope=await getFastSaverSourceScope(env);
+ if(scope!=="mixed"&&scope!==source)throw new Error("PROVIDER_SOURCE_DISABLED");
  const started=Date.now();
  try{
   let links:FastSaverLink[]=[];
