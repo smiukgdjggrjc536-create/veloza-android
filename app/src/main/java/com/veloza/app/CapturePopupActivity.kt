@@ -9,6 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -131,7 +133,15 @@ private fun ShareDownloadPanel(
                 val job = BackendApi.createJob(providerSource, sharedText)
                 jobId = job.jobId
                 options = job.options
-                selectedId = job.options.firstOrNull()?.id.orEmpty()
+                val firstVideo = job.options.firstOrNull { it.mimeType.substringBefore(';').trim().startsWith("video/") }
+                val firstAudio = job.options.firstOrNull { it.mimeType.substringBefore(';').trim().startsWith("audio/") }
+                tab = when {
+                    firstVideo != null -> MediaTab.VIDEO
+                    firstAudio != null -> MediaTab.MUSIC
+                    job.options.isNotEmpty() -> MediaTab.MORE
+                    else -> MediaTab.VIDEO
+                }
+                selectedId = (firstVideo ?: firstAudio ?: job.options.firstOrNull())?.id.orEmpty()
                 if (job.options.isEmpty()) {
                     feedback = "No downloadable formats were returned for this link."
                 }
@@ -153,7 +163,7 @@ private fun ShareDownloadPanel(
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Column(
-            Modifier.fillMaxWidth()
+            Modifier.fillMaxWidth().fillMaxHeight(0.94f)
                 .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
                 .background(Brush.verticalGradient(listOf(Color(0xFF191E29), SheetBg)))
                 .navigationBarsPadding()
@@ -186,9 +196,18 @@ private fun ShareDownloadPanel(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(0xFF111722)).padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                TabItem("Music", Icons.Outlined.MusicNote, tab == MediaTab.MUSIC, Modifier.weight(1f)) { tab = MediaTab.MUSIC }
-                TabItem("Video", Icons.Outlined.PlayArrow, tab == MediaTab.VIDEO, Modifier.weight(1f)) { tab = MediaTab.VIDEO }
-                TabItem("More", Icons.Outlined.Apps, tab == MediaTab.MORE, Modifier.weight(1f)) { tab = MediaTab.MORE }
+                TabItem("Music", Icons.Outlined.MusicNote, tab == MediaTab.MUSIC, Modifier.weight(1f)) {
+                    tab = MediaTab.MUSIC
+                    selectedId = options.firstOrNull { it.mimeType.substringBefore(';').trim().startsWith("audio/") }?.id.orEmpty()
+                }
+                TabItem("Video", Icons.Outlined.PlayArrow, tab == MediaTab.VIDEO, Modifier.weight(1f)) {
+                    tab = MediaTab.VIDEO
+                    selectedId = options.firstOrNull { it.mimeType.substringBefore(';').trim().startsWith("video/") }?.id.orEmpty()
+                }
+                TabItem("More", Icons.Outlined.Apps, tab == MediaTab.MORE, Modifier.weight(1f)) {
+                    tab = MediaTab.MORE
+                    selectedId = options.firstOrNull()?.id.orEmpty()
+                }
             }
 
             Text(
@@ -201,6 +220,11 @@ private fun ShareDownloadPanel(
                 modifier = Modifier.padding(top = 2.dp, start = 4.dp)
             )
 
+            Column(
+                Modifier.weight(1f, fill = true).fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
             when {
                 loading -> {
                     Row(Modifier.fillMaxWidth().padding(vertical = 22.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
@@ -219,7 +243,7 @@ private fun ShareDownloadPanel(
                 }
                 else -> {
                     visibleOptions.forEach { option ->
-                        val selected = selectedId == option.id
+                        val selected = selectedOption?.id == option.id
                         FormatOption(
                             title = option.label,
                             mimeType = option.mimeType,
@@ -228,6 +252,7 @@ private fun ShareDownloadPanel(
                         ) { selectedId = option.id }
                     }
                 }
+            }
             }
 
             Button(
