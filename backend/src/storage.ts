@@ -103,11 +103,13 @@ export async function deleteStoredObject(env: Env, key: string) {
 export async function listTemporaryObjects(env: Env, limit = 50) {
   const client = s3For(env);
   const result = await client.send(new ListObjectsV2Command({ Bucket: BUCKET, Prefix: "temporary/", MaxKeys: Math.min(100, Math.max(1, limit)) }));
-  return (result.Contents || []).map(item => ({
-    key: item.Key || "",
-    size: item.Size || 0,
-    lastModified: item.LastModified?.toISOString() || null
-  })).filter(item => item.key.startsWith("temporary/") && !item.key.includes(".."));
+  return (result.Contents || []).map(item => ({key:item.Key||"",size:item.Size||0,lastModified:item.LastModified?.toISOString()||null})).filter(item=>item.key.startsWith("temporary/")&&!item.key.includes(".."));
+}
+
+export async function getStorageSummary(env:Env){
+ const client=s3For(env);let token:string|undefined,totalBytes=0,objectCount=0,lastModified:string|null=null,pages=0;
+ do{const page=await client.send(new ListObjectsV2Command({Bucket:BUCKET,MaxKeys:1000,ContinuationToken:token}));pages++;for(const item of page.Contents||[]){totalBytes+=Number(item.Size||0);objectCount++;const stamp=item.LastModified?.toISOString()||null;if(stamp&&(!lastModified||stamp>lastModified))lastModified=stamp;}token=page.IsTruncated?page.NextContinuationToken:undefined;if(pages>=10000&&token)throw new Error("STORAGE_INVENTORY_PAGE_LIMIT");}while(token);
+ return {bucket:BUCKET,endpoint:"https://s3.filebase.io",objectCount,totalBytes,usedBytes:totalBytes,usedMB:Number((totalBytes/1048576).toFixed(3)),usedGB:Number((totalBytes/1073741824).toFixed(6)),lastModified,complete:true,pages,capacityBytes:null,freeBytes:null,usagePercent:null,capacityNote:"The bucket provider does not expose a fixed capacity quota through this S3 listing API; used bytes are calculated from every listed object. Free capacity and percentage are not reported rather than guessed."};
 }
 
 export async function createAdminDownloadUrl(env: Env, key: string) {
