@@ -70,7 +70,8 @@ async function requestProvider(env:Env,p:ProviderRow,inputUrl:string){
 }
 export async function resolveJob(env:Env,source:Source,inputUrl:string,jobId:string){
  if(isTestMode(env))throw new Error("LIVE_PROVIDER_MODE_REQUIRED");
- if(source==="youtube")return await resolveYouTube(env,inputUrl,jobId);\n if(source!=="tiktok")return null;
+ if(source==="youtube")return await resolveYouTube(env,inputUrl,jobId);
+ if(source!=="tiktok")return null;
  const builtinKeys=!!env.BOXLAND_API_KEY||!!env.TIKULTRA_API_KEY;
  if(builtinKeys){
   const {resolveBuiltinTikTok}=await import("./builtin-providers");
@@ -102,7 +103,8 @@ export async function resolveJob(env:Env,source:Source,inputUrl:string,jobId:str
  throw new Error(failures[failures.length-1]||"ALL_PROVIDERS_FAILED");
 }
 export async function selectOption(env:Env,_source:Source,job:any,optionId:string){
- if(_source==="youtube")return await selectYouTubeOption(env,job,optionId);\n let state:JobState;try{state=JSON.parse(String(job.provider_job_id||"")) as JobState}catch{throw new Error("PROVIDER_JOB_STATE_INVALID")}
+ if(_source==="youtube")return await selectYouTubeOption(env,job,optionId);
+ let state:JobState;try{state=JSON.parse(String(job.provider_job_id||"")) as JobState}catch{throw new Error("PROVIDER_JOB_STATE_INVALID")}
  if(!state||typeof state.providerId!=="string"||!Array.isArray(state.links))throw new Error("PROVIDER_JOB_STATE_INVALID");
  const link=state.links.find(x=>x.id===optionId);
  if(!link||!hostAllowed(link.url,state.downloadHosts||[]))throw new Error("INVALID_OPTION");
