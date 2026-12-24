@@ -194,7 +194,7 @@ async function selectYouTubeOption(env:Env,job:any,optionId:string){
  if(state.kind!=="youtube"||typeof state.url!=="string"||!validYoutubeUrl(state.url))throw new Error("YOUTUBE_JOB_STATE_INVALID");
  const option=state.formats.find(x=>x.id===optionId);
  if(!option)throw new Error("INVALID_OPTION");
- if(!env.FILEBASE_ACCESS_KEY||!env.FILEBASE_SECRET_KEY)throw new Error("YOUTUBE_DELIVERY_STORAGE_NOT_CONFIGURED");
+ const useFilebase=!!env.FILEBASE_ACCESS_KEY&&!!env.FILEBASE_SECRET_KEY;
  const route=optionId==="youtube_audio"?"/get_audio":"/get_video";
  const payload=optionId==="youtube_audio"
   ?{url:state.url,audio_format:"bestaudio",output_format:"mp3",output_filename:"veloza-audio"}
@@ -207,6 +207,11 @@ async function selectYouTubeOption(env:Env,job:any,optionId:string){
  // storeProviderMedia performs the single authenticated fetch, enforces the
  // media-size/type limits, and streams the result into Filebase. Avoid a
  // separate preflight GET here: it downloads the same media twice.
+ if(!useFilebase){
+  // Free fallback: Render serves completed task files directly for a short
+  // retention window. Android starts DownloadManager immediately after this.
+  return {downloadUrl:fileUrl.toString(),expiresAt:new Date(Date.now()+10*60*1000).toISOString(),testMode:false,objectKey:null,provider:"yt-dlp-host"};
+ }
  const stored=await storeProviderMedia(env,fileUrl.toString(),job.id,option.mimeType,{"X-API-Key":ytKey(env)});
  return {downloadUrl:stored.downloadUrl,expiresAt:stored.expiresAt,testMode:false,objectKey:stored.key,provider:"yt-dlp-host"};
 }
