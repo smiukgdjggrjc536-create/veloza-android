@@ -68,51 +68,83 @@ async function requestProvider(env:Env,p:ProviderRow,inputUrl:string){
  if(!options.length)throw new Error("PROVIDER_NO_VALID_OPTIONS");
  return {options,state:{providerId:p.id,providerName:p.name,links,downloadHosts}};
 }
+type FastSaverLink={id:string;url:string;mimeType:string;label:string;size:number|null};
+type FastSaverState={kind:"fastsaver";source:Source;url:string;links:FastSaverLink[]};
+const fastSaverKey=(env:Env)=>String(env.FASTSAVER_API_KEY||"");
+async function fastSaverRequest(env:Env,path:string,init:RequestInit={}){
+ const key=fastSaverKey(env);
+ if(!key)throw new Error("FASTSAVER_SECRET_NOT_CONFIGURED");
+ const headers=new Headers(init.headers);headers.set("X-Api-Key",key);headers.set("Accept","application/json");
+ const response=await fetch(new URL(path,"https://api.fastsaver.io"),{...init,headers,redirect:"manual",signal:init.signal||AbortSignal.timeout(30000)});
+ if(response.status>=300&&response.status<400)throw new Error("FASTSAVER_REDIRECT_BLOCKED");
+ const data=await response.json().catch(()=>{throw new Error("FASTSAVER_INVALID_JSON")}) as any;
+ if(!response.ok||data?.ok===false)throw new Error(response.status===429?"FASTSAVER_RATE_LIMITED":response.status===401||response.status===403?"FASTSAVER_AUTH_FAILED":String(data?.detail||"FASTSAVER_REQUEST_FAILED").slice(0,120));
+ return data;
+}
+function fastSaverDownloadHost(raw:string){
+ try{
+  const u=new URL(raw);if(u.protocol!=="https:"||u.username||u.password)return false;
+  const h=u.hostname.toLowerCase();
+  return ["fastsaver.io","tiktokcdn.com","tiktokv.com","byteoversea.com","ibytedtos.com"].some(x=>h===x||h.endsWith("."+x));
+ }catch{return false}
+}
 export async function resolveJob(env:Env,source:Source,inputUrl:string,jobId:string){
  if(isTestMode(env))throw new Error("LIVE_PROVIDER_MODE_REQUIRED");
- if(source==="youtube")return await resolveYouTube(env,inputUrl,jobId);
- if(source!=="tiktok")return null;
- const builtinKeys=!!env.BOXLAND_API_KEY||!!env.TIKULTRA_API_KEY;
- if(builtinKeys){
-  const {resolveBuiltinTikTok}=await import("./builtin-providers");
-  return await resolveBuiltinTikTok(env,inputUrl,jobId,recordAttempt);
- }
- const candidates=await env.DB.prepare("SELECT * FROM provider_integrations WHERE source=? AND enabled=1 ORDER BY priority ASC,created_at ASC").bind(source).all<ProviderRow>();
- const providers=candidates.results||[];
- if(!providers.length)throw new Error("PROVIDER_NOT_CONFIGURED");
- const failures:string[]=[];
- for(const p of providers){
-  for(let attempt=0;attempt<2;attempt++){
-   const started=Date.now();
-   try{
-    const allowedUrlHosts=safeHosts(p.url_hosts_json);
-    let parsed:URL;try{parsed=new URL(inputUrl)}catch{throw new Error("INVALID_SOURCE_URL")}
-    if(!allowedUrlHosts.some(root=>parsed.hostname.toLowerCase()===root||parsed.hostname.toLowerCase().endsWith("."+root)))throw new Error("SOURCE_HOST_NOT_SUPPORTED");
-    const resolved=await requestProvider(env,p,inputUrl);
-    await recordAttempt(env,jobId,p.id,started,"success");
-    return {status:"ready",providerJobId:JSON.stringify(resolved.state),options:resolved.options,testMode:false};
-   }catch(error){
-    const code=error instanceof Error?(error.name==="TimeoutError"?"PROVIDER_TIMEOUT":error.name==="TypeError"?"PROVIDER_NETWORK_ERROR":error.message):"PROVIDER_FAILED";
-    await recordAttempt(env,jobId,p.id,started,"failure",code);
-    const retryable=code==="PROVIDER_RATE_LIMITED"||code==="PROVIDER_TIMEOUT"||code==="PROVIDER_NETWORK_ERROR"||/^PROVIDER_HTTP_5\d\d$/.test(code);
-    if(attempt===0&&retryable)continue;
-    failures.push(code);break;
+ if(source!=="youtube"&&source!=="tiktok")return null;
+ const started=Date.now();
+ try{
+  let links:FastSaverLink[]=[];
+  if(source==="youtube"){
+   if(!validYoutubeUrl(inputUrl))throw new Error("INVALID_SOURCE_URL");
+   const info=await fastSaverRequest(env,"/v1/youtube/info?url="+encodeURIComponent(inputUrl));
+   if(!Array.isArray(info.formats))throw new Error("FASTSAVER_FORMATS_UNAVAILABLE");
+   for(const f of info.formats){
+    const format=String(f?.format||"");
+    if(!format||!["video","audio"].includes(String(f?.type||"")))continue;
+    const id="fs_"+format.replace(/[^a-zA-Z0-9_-]/g,"_");
+    const label=String(f.type==="audio"?"Audio · MP3":"Video · "+format).slice(0,100);
+    links.push({id,url:"",mimeType:f.type==="audio"?"audio/mpeg":"video/mp4",label,size:Number.isSafeInteger(Number(f.filesize))?Number(f.filesize):null});
    }
+   const unique=new Map<string,FastSaverLink>();for(const x of links)unique.set(x.id,x);links=[...unique.values()].slice(0,12);
+   if(!links.length)throw new Error("FASTSAVER_NO_FORMATS");
+  }else{
+   const result=await fastSaverRequest(env,"/v1/fetch?url="+encodeURIComponent(inputUrl));
+   const media=Array.isArray(result.items)?result.items:[result];
+   for(const [i,item] of media.entries()){
+    const url=String(item?.download_url||"");
+    if(!url||!fastSaverDownloadHost(url))continue;
+    links.push({id:"fs_tiktok_"+i,url,mimeType:"video/mp4",label:media.length>1?"Photo/video · "+(i+1):"HD video · No watermark",size:Number.isSafeInteger(Number(item?.filesize))?Number(item.filesize):null});
+   }
+   if(!links.length)throw new Error("FASTSAVER_NO_DOWNLOAD_URL");
   }
+  const state:FastSaverState={kind:"fastsaver",source,url:inputUrl,links};
+  const options:ProviderOption[]=links.map(x=>({id:x.id,label:x.label,mimeType:x.mimeType,estimatedBytes:x.size}));
+  await recordAttempt(env,jobId,"fastsaver",started,"success");
+  return {status:"ready",providerJobId:JSON.stringify(state),options,testMode:false};
+ }catch(e){
+  const code=e instanceof Error?e.message:"FASTSAVER_PROVIDER_FAILED";
+  await recordAttempt(env,jobId,"fastsaver",started,"failure",code);
+  throw e;
  }
- throw new Error(failures[failures.length-1]||"ALL_PROVIDERS_FAILED");
 }
-export async function selectOption(env:Env,_source:Source,job:any,optionId:string){
- if(_source==="youtube")return await selectYouTubeOption(env,job,optionId);
- let state:JobState;try{state=JSON.parse(String(job.provider_job_id||"")) as JobState}catch{throw new Error("PROVIDER_JOB_STATE_INVALID")}
- if(!state||typeof state.providerId!=="string"||!Array.isArray(state.links))throw new Error("PROVIDER_JOB_STATE_INVALID");
- const link=state.links.find(x=>x.id===optionId);
- if(!link||!hostAllowed(link.url,state.downloadHosts||[]))throw new Error("INVALID_OPTION");
- if(env.FILEBASE_ACCESS_KEY&&env.FILEBASE_SECRET_KEY){
-  const stored=await storeProviderMedia(env,link.url,job.id,link.mimeType);
-  return {downloadUrl:stored.downloadUrl,expiresAt:stored.expiresAt,testMode:false,objectKey:stored.key,provider:state.providerId};
+export async function selectOption(env:Env,source:Source,job:any,optionId:string){
+ let state:FastSaverState;
+ try{state=JSON.parse(String(job.provider_job_id||"")) as FastSaverState}catch{throw new Error("FASTSAVER_JOB_STATE_INVALID")}
+ if(state.kind!=="fastsaver"||state.source!==source||!Array.isArray(state.links))throw new Error("FASTSAVER_JOB_STATE_INVALID");
+ const option=state.links.find(x=>x.id===optionId);if(!option)throw new Error("INVALID_OPTION");
+ let downloadUrl=option.url;
+ if(source==="youtube"){
+  const format=option.id.slice(3).replace(/_/g,"");
+  const data=await fastSaverRequest(env,"/v1/youtube/download",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({url:state.url,format})});
+  downloadUrl=String(data.download_url||"");
+  if(!downloadUrl||!fastSaverDownloadHost(downloadUrl))throw new Error("FASTSAVER_DOWNLOAD_URL_INVALID");
  }
- return {downloadUrl:link.url,expiresAt:new Date(Date.now()+10*60*1000).toISOString(),testMode:false,objectKey:null,provider:state.providerId};
+ if(!fastSaverDownloadHost(downloadUrl))throw new Error("FASTSAVER_DOWNLOAD_URL_INVALID");
+ if(env.FILEBASE_ACCESS_KEY&&env.FILEBASE_SECRET_KEY){
+  const stored=await storeProviderMedia(env,downloadUrl,job.id,option.mimeType);
+  return {downloadUrl:stored.downloadUrl,expiresAt:stored.expiresAt,testMode:false,objectKey:stored.key,provider:"fastsaver"};
+ }
+ return {downloadUrl,expiresAt:new Date(Date.now()+5*60*1000).toISOString(),testMode:false,objectKey:null,provider:"fastsaver"};
 }
 export async function testProvider(env:Env,id:string,sampleUrl:string){
  const p=await env.DB.prepare("SELECT * FROM provider_integrations WHERE id=?").bind(id).first<ProviderRow>();
@@ -123,99 +155,6 @@ export async function testProvider(env:Env,id:string,sampleUrl:string){
  return {ok:true,providerId:p.id,providerName:p.name,optionsCount:result.options.length,options:result.options};
 }
 
-type YtInfoState={kind:"youtube";url:string;formats:Array<any>};
-const ytBase=(env:Env)=>String(env.YT_DLP_BASE_URL||"").replace(/\/$/,"");
-const ytKey=(env:Env)=>String(env.YT_DLP_API_KEY||"");
-async function ytRequest(env:Env,path:string,init:RequestInit={}){
- const base=ytBase(env),key=ytKey(env);
- if(!base||!key)throw new Error("YOUTUBE_ENGINE_NOT_CONFIGURED");
- const u=new URL(path,base);
- if(u.origin!==new URL(base).origin)throw new Error("YOUTUBE_ENGINE_URL_INVALID");
- const headers=new Headers(init.headers);headers.set("X-API-Key",key);headers.set("Accept","application/json");
- const response=await fetch(u,{...init,headers,redirect:"manual",signal:init.signal||AbortSignal.timeout(25000)});
- if(response.status>=300&&response.status<400)throw new Error("YOUTUBE_ENGINE_REDIRECT_BLOCKED");
- if(!response.ok)throw new Error(response.status===401||response.status===403?"YOUTUBE_ENGINE_AUTH_FAILED":response.status===429?"YOUTUBE_ENGINE_RATE_LIMITED":"YOUTUBE_ENGINE_HTTP_"+response.status);
- return response;
-}
-async function ytCreateTask(env:Env,route:string,payload:Record<string,unknown>){
- const res=await ytRequest(env,route,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});
- const data=await res.json() as any;
- if(typeof data.task_id!=="string"||!data.task_id)throw new Error("YOUTUBE_ENGINE_TASK_ID_MISSING");
- return data.task_id as string;
-}
-async function ytWait(env:Env,taskId:string){
- const base=ytBase(env);
- for(let i=0;i<90;i++){
-  const response=await ytRequest(env,"/status/"+encodeURIComponent(taskId));
-  const state=await response.json() as any;
-  if(state.status==="completed"){
-   if(typeof state.file!=="string"||!state.file.startsWith("/files/"))throw new Error("YOUTUBE_ENGINE_FILE_MISSING");
-   return state;
-  }
-  if(state.status==="error")throw new Error("YOUTUBE_ENGINE_TASK_FAILED");
-  if(!["waiting","processing"].includes(String(state.status)))throw new Error("YOUTUBE_ENGINE_TASK_STATE_INVALID");
-  await new Promise(resolve=>setTimeout(resolve,1000));
- }
- throw new Error("YOUTUBE_ENGINE_TIMEOUT");
-}
-async function ytInfo(env:Env,url:string){
- const taskId=await ytCreateTask(env,"/get_info",{url});
- const task=await ytWait(env,taskId);
- const response=await ytRequest(env,task.file);
- const info=await response.json() as any;
- if(!Array.isArray(info.formats))throw new Error("YOUTUBE_FORMATS_UNAVAILABLE");
- return info;
-}
-async function resolveYouTube(env:Env,inputUrl:string,jobId:string){
- const started=Date.now();
- try{
-  const info=await ytInfo(env,inputUrl);
-  const formats=info.formats.filter((f:any)=>f&&typeof f.format_id==="string"&&f.format_id.length<=100);
-  const heights:number[]=[...new Set<number>(formats.filter((f:any)=>Number(f.height)>0&&f.vcodec&&f.vcodec!=="none").map((f:any)=>Number(f.height)))].sort((a,b)=>b-a).slice(0,8);
-  const options:ProviderOption[]=[];
-  for(const h of heights){
-   options.push({id:"youtube_video_"+h,label:"Video · "+h+"p",mimeType:"video/mp4",estimatedBytes:null});
-  }
-  if(formats.some((f:any)=>f.acodec&&f.acodec!=="none")){
-   options.push({id:"youtube_audio",label:"Audio · MP3",mimeType:"audio/mpeg",estimatedBytes:null});
-  }
-  if(!options.length)throw new Error("YOUTUBE_NO_SUPPORTED_FORMATS");
-  const state:YtInfoState={kind:"youtube",url:inputUrl,formats:options.map(o=>({id:o.id,label:o.label,mimeType:o.mimeType}))};
-  await recordAttempt(env,jobId,"yt-dlp-host",started,"success");
-  return {status:"ready",providerJobId:JSON.stringify(state),options,testMode:false};
- }catch(e){
-  const code=e instanceof Error?e.message:"YOUTUBE_PROVIDER_FAILED";
-  await recordAttempt(env,jobId,"yt-dlp-host",started,"failure",code);
-  throw e;
- }
-}
-async function selectYouTubeOption(env:Env,job:any,optionId:string){
- let state:YtInfoState;
- try{state=JSON.parse(String(job.provider_job_id||"")) as YtInfoState}catch{throw new Error("YOUTUBE_JOB_STATE_INVALID")}
- if(state.kind!=="youtube"||typeof state.url!=="string"||!validYoutubeUrl(state.url))throw new Error("YOUTUBE_JOB_STATE_INVALID");
- const option=state.formats.find(x=>x.id===optionId);
- if(!option)throw new Error("INVALID_OPTION");
- const useFilebase=!!env.FILEBASE_ACCESS_KEY&&!!env.FILEBASE_SECRET_KEY;
- const route=optionId==="youtube_audio"?"/get_audio":"/get_video";
- const payload=optionId==="youtube_audio"
-  ?{url:state.url,audio_format:"bestaudio",output_format:"mp3",output_filename:"veloza-audio"}
-  :{url:state.url,video_format:"bestvideo[height<="+Number(optionId.split("_").pop())+"]",audio_format:"bestaudio",output_format:"mp4",output_filename:"veloza-video"};
- const taskId=await ytCreateTask(env,route,payload);
- const task=await ytWait(env,taskId);
- const base=ytBase(env);
- const fileUrl=new URL(task.file,base);
- if(fileUrl.origin!==new URL(base).origin||!fileUrl.pathname.startsWith("/files/"))throw new Error("YOUTUBE_ENGINE_FILE_URL_INVALID");
- // storeProviderMedia performs the single authenticated fetch, enforces the
- // media-size/type limits, and streams the result into Filebase. Avoid a
- // separate preflight GET here: it downloads the same media twice.
- if(!useFilebase){
-  // Free fallback: Render serves completed task files directly for a short
-  // retention window. Android starts DownloadManager immediately after this.
-  return {downloadUrl:fileUrl.toString(),expiresAt:new Date(Date.now()+10*60*1000).toISOString(),testMode:false,objectKey:null,provider:"yt-dlp-host"};
- }
- const stored=await storeProviderMedia(env,fileUrl.toString(),job.id,option.mimeType,{"X-API-Key":ytKey(env)});
- return {downloadUrl:stored.downloadUrl,expiresAt:stored.expiresAt,testMode:false,objectKey:stored.key,provider:"yt-dlp-host"};
-}
 function validYoutubeUrl(raw:string){
  try{const u=new URL(raw);return u.protocol==="https:"&&["youtube.com","www.youtube.com","m.youtube.com","youtu.be","music.youtube.com"].some(h=>u.hostname===h||u.hostname.endsWith("."+h))}catch{return false}
 }
