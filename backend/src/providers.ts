@@ -68,6 +68,8 @@ async function requestProvider(env:Env,p:ProviderRow,inputUrl:string){
  if(!options.length)throw new Error("PROVIDER_NO_VALID_OPTIONS");
  return {options,state:{providerId:p.id,providerName:p.name,links,downloadHosts}};
 }
+const MAX_YOUTUBE_MEDIA_BYTES = 1024 * 1024 * 1024; // 1 GiB
+
 type FastSaverLink={id:string;url:string;mimeType:string;label:string;size:number|null};
 type FastSaverState={kind:"fastsaver";source:Source;url:string;links:FastSaverLink[];accountEnvName:string};
 const FASTSAVER_SECRET_NAMES=["FASTSAVER_API_KEY","FASTSAVER_API_KEY_2","FASTSAVER_API_KEY_3","FASTSAVER_API_KEY_4","FASTSAVER_API_KEY_5","FASTSAVER_API_KEY_6","FASTSAVER_API_KEY_7"];
@@ -153,6 +155,8 @@ export async function resolveJob(env:Env,source:Source,inputUrl:string,jobId:str
    for(const f of info.formats){
     const format=String(f?.format||"");
     if(!format||!["video","audio"].includes(String(f?.type||"")))continue;
+    const reportedSize=Number(f.filesize);
+    if(Number.isFinite(reportedSize)&&reportedSize>MAX_YOUTUBE_MEDIA_BYTES)continue;
     const id="fs_"+format.replace(/[^a-zA-Z0-9_-]/g,"_");
     const label=String(f.type==="audio"?"Audio · MP3":"Video · "+format).slice(0,100);
     links.push({id,url:"",mimeType:f.type==="audio"?"audio/mpeg":"video/mp4",label,size:Number.isSafeInteger(Number(f.filesize))?Number(f.filesize):null});
@@ -185,6 +189,7 @@ export async function selectOption(env:Env,source:Source,job:any,optionId:string
  try{state=JSON.parse(String(job.provider_job_id||"")) as FastSaverState}catch{throw new Error("FASTSAVER_JOB_STATE_INVALID")}
  if(state.kind!=="fastsaver"||state.source!==source||!Array.isArray(state.links))throw new Error("FASTSAVER_JOB_STATE_INVALID");
  const option=state.links.find(x=>x.id===optionId);if(!option)throw new Error("INVALID_OPTION");
+ if(source==="youtube"&&option.size!==null&&option.size>MAX_YOUTUBE_MEDIA_BYTES)throw new Error("MEDIA_SIZE_UNSUPPORTED");
  let downloadUrl=option.url;
  if(source==="youtube"){
   const format=option.id.slice(3).replace(/_/g,"");
