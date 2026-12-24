@@ -50,12 +50,12 @@ jobs:
           test -x "$BUILD_TOOLS/aapt"
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
           "$BUILD_TOOLS/aapt" dump badging "$APK" | tee /tmp/veloza-badging.txt
-          grep -q "package: name='com.veloza.app' versionCode='8' versionName='0.7.1'" /tmp/veloza-badging.txt
+          grep -q "package: name='com.veloza.app' versionCode='9' versionName='0.7.2'" /tmp/veloza-badging.txt
           test -s "$APK"
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: veloza-0.7.1-debug-universal-apk
+          name: veloza-0.7.2-debug-universal-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
