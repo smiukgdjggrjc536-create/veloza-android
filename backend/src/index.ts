@@ -1,3 +1,4 @@
+import "./polyfills";
 import type { Env, Source } from "./types";
 import { json, now, makeId, makeToken, validToken, readJson, validSourceUrl, isTestMode, hashAdminPassword, verifyAdminPassword, hmac } from "./security";
 import { resolveJob, selectOption, getFastSaverSourceScope, setFastSaverSourceScope, listFastSaverAccountStatus, updateFastSaverAccount } from "./providers";
