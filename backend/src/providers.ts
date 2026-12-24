@@ -138,8 +138,16 @@ export async function selectOption(env:Env,source:Source,job:any,optionId:string
  let downloadUrl=option.url;
  if(source==="youtube"){
   const format=option.id.slice(3).replace(/_/g,"");
-  const data=await fastSaverRequest(env,"/v1/youtube/download",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({url:state.url,format})});
-  if(data?.ok!==true)throw new Error(String(data?.detail||"FASTSAVER_DOWNLOAD_FAILED").slice(0,120));
+  const attemptStarted=Date.now();
+  let data:any;
+  try {
+   data=await fastSaverRequest(env,"/v1/youtube/download",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({url:state.url,format})});
+   if(data?.ok!==true)throw new Error(String(data?.detail||"FASTSAVER_DOWNLOAD_FAILED").slice(0,120));
+   await recordAttempt(env,job.id,"fastsaver",attemptStarted,"success");
+  } catch(error) {
+   await recordAttempt(env,job.id,"fastsaver",attemptStarted,"failure",error instanceof Error?error.message:"FASTSAVER_DOWNLOAD_FAILED");
+   throw error;
+  }
    downloadUrl=String(data.download_url||"");
   if(!downloadUrl||!fastSaverDownloadHost(downloadUrl))throw new Error("FASTSAVER_DOWNLOAD_URL_INVALID");
  }
