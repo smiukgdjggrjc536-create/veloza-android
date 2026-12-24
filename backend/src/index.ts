@@ -148,7 +148,7 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
     if(!key)return json({ok:false,status:"not_configured",message:"FastSaverAPI key is not configured."},503);
     try {
       const response=await fetch("https://api.fastsaver.io/v1/balance",{headers:{"X-Api-Key":key,"Accept":"application/json"},signal:AbortSignal.timeout(12000)});
-      const data=await response.json().catch(()=>({}));
+      const data:any=await response.json().catch(()=>({}));
       if(!response.ok||data?.ok!==true)return json({ok:false,status:response.status===401?"invalid_key":response.status===429?"rate_limited":"unavailable",message:response.status===401?"FastSaverAPI rejected the configured key.":response.status===429?"FastSaverAPI rate limit reached.":"FastSaverAPI connection could not be verified."},502);
       return json({ok:true,status:"live",provider:"FastSaverAPI",credits:Number.isFinite(Number(data.credits))?Number(data.credits):null,plan:typeof data.plan==="string"?data.plan:null,rpmLimit:Number.isFinite(Number(data.rpm_limit))?Number(data.rpm_limit):null,checkedAt:now()});
     } catch {
