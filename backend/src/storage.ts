@@ -20,9 +20,9 @@ export async function checkFilebase(env: Env) {
   return { configured: true, bucket: BUCKET, endpoint: "https://s3.filebase.io", region: "auto", private: true };
 }
 
-export async function storeProviderMedia(env: Env, sourceUrl: string, jobId: string, mimeType: string) {
+export async function storeProviderMedia(env: Env, sourceUrl: string, jobId: string, mimeType: string, requestHeaders: Record<string,string> = {}) {
   const client = s3For(env);
-  const upstream = await fetch(sourceUrl, { method: "GET", redirect: "manual", signal: AbortSignal.timeout(30000) });
+  const upstream = await fetch(sourceUrl, { method: "GET", headers: requestHeaders, redirect: "manual", signal: AbortSignal.timeout(60000) });
   if (!upstream.ok || !upstream.body) throw new Error("MEDIA_SOURCE_UNAVAILABLE");
   const headerLength = upstream.headers.get("content-length");
   const declaredLength = headerLength ? Number(headerLength) : 0;
