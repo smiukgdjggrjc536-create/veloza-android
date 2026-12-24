@@ -98,7 +98,7 @@ describe("VELOZA Worker live provider and job flow",()=>{
     const env=testEnv();
     const response=await worker.fetch(new Request("https://veloza.test/v1/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({source:"tiktok",url:"https://www.tiktok.com/@demo/video/123"})}),env);
     expect(response.status).toBe(502);
-    expect((await response.json() as any).error).toBe("PROVIDER_NOT_CONFIGURED");
+    expect((await response.json() as any).error).toBe("FASTSAVER_SECRET_NOT_CONFIGURED");
   });
   it("cancels a pending job",async()=>{
     const env=testEnv();const id="cancel-job";
@@ -112,14 +112,14 @@ describe("VELOZA Worker live provider and job flow",()=>{
     const env=testEnv();
     const response=await worker.fetch(new Request("https://veloza.test/v1/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({source:"tiktok",url:"https://www.tiktok.com/@demo/video/789"})}),env);
     expect(response.status).toBe(502);
-    expect((await response.json() as any).error).toBe("PROVIDER_NOT_CONFIGURED");
+    expect((await response.json() as any).error).toBe("FASTSAVER_SECRET_NOT_CONFIGURED");
   });
   it("requires configured YouTube engine secrets and rejects unknown provider IDs",async()=>{
     const env=testEnv();
     const created=await worker.fetch(new Request("https://veloza.test/v1/jobs",{method:"POST",
       headers:{"content-type":"application/json"},body:JSON.stringify({source:"youtube",url:"https://youtu.be/demo123"})}),env);
     expect(created.status).toBe(502);
-    expect((await created.json() as any).errorCode).toBe("YOUTUBE_ENGINE_NOT_CONFIGURED");
+    expect((await created.json() as any).errorCode).toBe("FASTSAVER_SECRET_NOT_CONFIGURED");
     const invalid=await worker.fetch(new Request("https://veloza.test/v1/jobs",{method:"POST",
       headers:{"content-type":"application/json"},body:JSON.stringify({source:"not-registered",url:"https://youtu.be/demo123"})}),env);
     expect(invalid.status).toBe(400);
@@ -180,7 +180,7 @@ describe("VELOZA Worker live provider and job flow",()=>{
     const created=await worker.fetch(new Request("https://veloza.test/admin/providers",{method:"POST",headers,body:JSON.stringify(config)}),env);
     expect(created.status).toBe(201);const createdData:any=await created.json();
     const listed=await worker.fetch(new Request("https://veloza.test/admin/providers",{headers}),env);
-    const rows:any=await listed.json();expect(rows.providers).toHaveLength(1);expect(rows.providers[0].name).toBe("Sample API");
+    const rows:any=await listed.json();expect(rows.providers).toHaveLength(2);expect(rows.providers[0].name).toBe("Sample API");
     const toggled=await worker.fetch(new Request("https://veloza.test/admin/providers/"+createdData.id+"/toggle",{method:"POST",headers,body:JSON.stringify({enabled:false})}),env);
     expect(toggled.status).toBe(200);
     const removed=await worker.fetch(new Request("https://veloza.test/admin/providers/"+createdData.id,{method:"DELETE",headers}),env);
