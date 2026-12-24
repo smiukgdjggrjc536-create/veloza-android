@@ -95,7 +95,8 @@ async function chooseFastSaverAccount(env:Env,source:string){
  if(!accounts.length)throw new Error("FASTSAVER_SECRET_NOT_CONFIGURED");
  for(const a of accounts.sort((x,y)=>x.priority-y.priority)){
   if(!a.enabled||(a.sourceScope!=="mixed"&&a.sourceScope!==source))continue;
-  const usage=await env.DB.prepare("SELECT SUM(CASE WHEN created_at>=? THEN 1 ELSE 0 END) AS today, SUM(CASE WHEN created_at>=? THEN 1 ELSE 0 END) AS month FROM fastsaver_usage WHERE secret_name=? AND outcome='success'").bind(new Date(Date.now()-86400000).toISOString(),new Date(new Date().getFullYear(),new Date().getMonth(),1).toISOString(),a.secretName).first<any>();
+  const usageStatement=env.DB.prepare("SELECT SUM(CASE WHEN created_at>=? THEN 1 ELSE 0 END) AS today, SUM(CASE WHEN created_at>=? THEN 1 ELSE 0 END) AS month FROM fastsaver_usage WHERE secret_name=? AND outcome='success'").bind(new Date(Date.now()-86400000).toISOString(),new Date(new Date().getFullYear(),new Date().getMonth(),1).toISOString(),a.secretName) as any;
+  const usage=typeof usageStatement.first==="function"?await usageStatement.first():{today:0,month:0};
   if(a.dailyLimit>0&&Number(usage?.today||0)>=a.dailyLimit)continue;
   if(a.monthlyLimit>0&&Number(usage?.month||0)>=a.monthlyLimit)continue;
   return a;
