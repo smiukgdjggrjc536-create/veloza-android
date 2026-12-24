@@ -255,6 +255,18 @@ async function publicRoutes(req:Request,env:Env,url:URL) {
   return json({error:"NOT_FOUND"},404);
 }
 export default { async scheduled(_event:ScheduledEvent,env:Env,ctx:ExecutionContext) {
+  // Keep the Render yt-dlp-host Free web service warm. Render spins down
+  // after 15 minutes without inbound traffic; this runs every 10 minutes.
+  ctx.waitUntil((async()=>{
+    const base=String(env.YT_DLP_BASE_URL||"").replace(/\/$/,"");
+    if(!base) return;
+    try {
+      const response=await fetch(new URL("/health",base),{method:"GET",signal:AbortSignal.timeout(10000)});
+      if(!response.ok) console.error("YT_DLP_KEEPALIVE_FAILED",response.status);
+    } catch(error) {
+      console.error("YT_DLP_KEEPALIVE_ERROR",error instanceof Error?error.message:"KEEPALIVE_FAILED");
+    }
+  })());
   ctx.waitUntil((async()=>{
     const runId=makeId(),started=now();
     let removed=0,cleanupFailures=0;
