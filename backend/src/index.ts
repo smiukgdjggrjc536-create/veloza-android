@@ -188,10 +188,12 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
     return json({totals,total:Object.values(totals).reduce((a,b)=>a+b,0),recent:recent.results||[]});
   }
   if(url.pathname==="/admin/config"&&req.method==="GET") {
-    const rows=await env.DB.prepare("SELECT p.id,p.name,p.source,p.priority,p.enabled,p.secret_env_name,(SELECT MAX(pa.started_at) FROM provider_attempts pa WHERE lower(pa.provider)=lower(p.name) OR lower(pa.provider)=lower(p.source)) AS last_used_at,(SELECT COUNT(*) FROM provider_attempts pa WHERE lower(pa.provider)=lower(p.name) OR lower(pa.provider)=lower(p.source)) AS usage_count FROM provider_integrations p ORDER BY p.source,p.priority").all<any>();
+    const [rows,usage]=await Promise.all([env.DB.prepare("SELECT p.id,p.name,p.source,p.priority,p.enabled,p.secret_env_name,(SELECT MAX(pa.started_at) FROM provider_attempts pa WHERE lower(pa.provider)=lower(p.name) OR lower(pa.provider)=lower(p.source)) AS last_used_at,(SELECT COUNT(*) FROM provider_attempts pa WHERE lower(pa.provider)=lower(p.name) OR lower(pa.provider)=lower(p.source)) AS usage_count FROM provider_integrations p ORDER BY p.source,p.priority").all<any>(),env.DB.prepare("SELECT provider,MAX(started_at) AS last_used_at,COUNT(*) AS usage_count,SUM(CASE WHEN outcome='success' THEN 1 ELSE 0 END) AS successes,SUM(CASE WHEN outcome='failure' THEN 1 ELSE 0 END) AS failures FROM provider_attempts GROUP BY provider").all<any>()]);
     const integrations=rows.results||[];
     return json({
       testMode:isTestMode(env),
+      gemini:{configured:!!env.GEMINI_API_KEY,model:env.GEMINI_MODEL||"gemini-3.5-flash-lite"},
+      providerUsage:(usage.results||[]).map(p=>({provider:p.provider,lastUsedAt:p.last_used_at,usageCount:Number(p.usage_count||0),successes:Number(p.successes||0),failures:Number(p.failures||0)})),
       providers:{
         tiktok:{displayName:"TikTok",enabled:!!env.FASTSAVER_API_KEY,provider:"FastSaverAPI"},
         youtube:{displayName:"YouTube",enabled:!!env.FASTSAVER_API_KEY,provider:"FastSaverAPI"}
