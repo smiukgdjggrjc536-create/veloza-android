@@ -69,10 +69,38 @@ async function requestProvider(env:Env,p:ProviderRow,inputUrl:string){
  return {options,state:{providerId:p.id,providerName:p.name,links,downloadHosts}};
 }
 type FastSaverLink={id:string;url:string;mimeType:string;label:string;size:number|null};
-type FastSaverState={kind:"fastsaver";source:Source;url:string;links:FastSaverLink[]};
-const fastSaverKey=(env:Env)=>String(env.FASTSAVER_API_KEY||"");
-async function fastSaverRequest(env:Env,path:string,init:RequestInit={}){
- const key=fastSaverKey(env);
+type FastSaverState={kind:"fastsaver";source:Source;url:string;links:FastSaverLink[];accountEnvName:string};
+const FASTSAVER_SECRET_NAMES=["FASTSAVER_API_KEY","FASTSAVER_API_KEY_2","FASTSAVER_API_KEY_3","FASTSAVER_API_KEY_4","FASTSAVER_API_KEY_5","FASTSAVER_API_KEY_6","FASTSAVER_API_KEY_7"];
+async function ensureFastSaverTables(env:Env){
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS fastsaver_account_config (secret_name TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1, source_scope TEXT NOT NULL DEFAULT 'mixed', priority INTEGER NOT NULL DEFAULT 100, daily_limit INTEGER NOT NULL DEFAULT 0, monthly_limit INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)").run();
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS fastsaver_usage (id TEXT PRIMARY KEY, secret_name TEXT NOT NULL, job_id TEXT NOT NULL, source TEXT NOT NULL, action TEXT NOT NULL, credits REAL, outcome TEXT NOT NULL, created_at TEXT NOT NULL)").run();
+}
+async function getFastSaverAccounts(env:Env){
+ await ensureFastSaverTables(env);
+ const rows=await env.DB.prepare("SELECT * FROM fastsaver_account_config").all<any>();
+ const configs=new Map((rows.results||[]).map((r:any)=>[r.secret_name,r]));
+ return FASTSAVER_SECRET_NAMES.flatMap((secretName,index)=>{
+  if(!String(env[secretName]||"").trim())return [];
+  const c=configs.get(secretName) as any;
+  return [{secretName,label:"FastSaverAPI · Account "+(index+1),configured:true,enabled:c?!!c.enabled:true,sourceScope:c?.source_scope||"mixed",priority:Number(c?.priority??(index+1)*10),dailyLimit:Number(c?.daily_limit||0),monthlyLimit:Number(c?.monthly_limit||0)}];
+ });
+}
+async function recordFastSaverUsage(env:Env,secretName:string,jobId:string,source:string,action:string,credits:number|null,outcome:string){
+ try{await ensureFastSaverTables(env);await env.DB.prepare("INSERT INTO fastsaver_usage(id,secret_name,job_id,source,action,credits,outcome,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),secretName,jobId,source,action,credits,outcome,new Date().toISOString()).run()}catch{}
+}
+async function chooseFastSaverAccount(env:Env,source:string){
+ const accounts=await getFastSaverAccounts(env);
+ for(const a of accounts.sort((x,y)=>x.priority-y.priority)){
+  if(!a.enabled||(a.sourceScope!=="mixed"&&a.sourceScope!==source))continue;
+  const usage=await env.DB.prepare("SELECT SUM(CASE WHEN created_at>=? THEN 1 ELSE 0 END) AS today, SUM(CASE WHEN created_at>=? THEN 1 ELSE 0 END) AS month FROM fastsaver_usage WHERE secret_name=? AND outcome='success'").bind(new Date(Date.now()-86400000).toISOString(),new Date(new Date().getFullYear(),new Date().getMonth(),1).toISOString(),a.secretName).first<any>();
+  if(a.dailyLimit>0&&Number(usage?.today||0)>=a.dailyLimit)continue;
+  if(a.monthlyLimit>0&&Number(usage?.month||0)>=a.monthlyLimit)continue;
+  return a;
+ }
+ throw new Error("FASTSAVER_NO_ELIGIBLE_ACCOUNT");
+}
+async function fastSaverRequest(env:Env,path:string,init:RequestInit={},secretName="FASTSAVER_API_KEY"){
+ const key=String(env[secretName]||"");
  if(!key)throw new Error("FASTSAVER_SECRET_NOT_CONFIGURED");
  const headers=new Headers(init.headers);headers.set("X-Api-Key",key);headers.set("Accept","application/json");
  const response=await fetch(new URL(path,"https://api.fastsaver.io"),{...init,headers,redirect:"manual",signal:init.signal||AbortSignal.timeout(30000)});
@@ -108,14 +136,14 @@ export async function setFastSaverSourceScope(env:Env,scope:"youtube"|"tiktok"|"
 export async function resolveJob(env:Env,source:Source,inputUrl:string,jobId:string){
  if(isTestMode(env))throw new Error("LIVE_PROVIDER_MODE_REQUIRED");
  if(source!=="youtube"&&source!=="tiktok")return null;
- const scope=await getFastSaverSourceScope(env);
- if(scope!=="mixed"&&scope!==source)throw new Error("PROVIDER_SOURCE_DISABLED");
  const started=Date.now();
+ let account:any=null;
  try{
+  account=await chooseFastSaverAccount(env,source);
   let links:FastSaverLink[]=[];
   if(source==="youtube"){
    if(!validYoutubeUrl(inputUrl))throw new Error("INVALID_SOURCE_URL");
-   const info=await fastSaverRequest(env,"/v1/youtube/info?url="+encodeURIComponent(inputUrl));
+   const info=await fastSaverRequest(env,"/v1/youtube/info?url="+encodeURIComponent(inputUrl),{},account.secretName);
    if(info?.ok!==true)throw new Error(String(info?.detail||"FASTSAVER_INFO_FAILED").slice(0,120));
     if(!Array.isArray(info.formats))throw new Error("FASTSAVER_FORMATS_UNAVAILABLE");
    for(const f of info.formats){
@@ -128,7 +156,7 @@ export async function resolveJob(env:Env,source:Source,inputUrl:string,jobId:str
    const unique=new Map<string,FastSaverLink>();for(const x of links)unique.set(x.id,x);links=[...unique.values()].slice(0,12);
    if(!links.length)throw new Error("FASTSAVER_NO_FORMATS");
   }else{
-   const result=await fastSaverRequest(env,"/v1/fetch?url="+encodeURIComponent(inputUrl));
+   const result=await fastSaverRequest(env,"/v1/fetch?url="+encodeURIComponent(inputUrl),{},account.secretName);
    const media=Array.isArray(result.items)?result.items:[result];
    for(const [i,item] of media.entries()){
     const url=String(item?.download_url||"");
@@ -137,13 +165,14 @@ export async function resolveJob(env:Env,source:Source,inputUrl:string,jobId:str
    }
    if(!links.length)throw new Error("FASTSAVER_NO_DOWNLOAD_URL");
   }
-  const state:FastSaverState={kind:"fastsaver",source,url:inputUrl,links};
+  const state:FastSaverState={kind:"fastsaver",source,url:inputUrl,links,accountEnvName:account.secretName};
   const options:ProviderOption[]=links.map(x=>({id:x.id,label:x.label,mimeType:x.mimeType,estimatedBytes:x.size}));
-  await recordAttempt(env,jobId,"fastsaver",started,"success");
+  await recordAttempt(env,jobId,"FastSaverAPI:"+account.secretName,started,"success");
+  await recordFastSaverUsage(env,account.secretName,jobId,source,source==="youtube"?"youtube_info":"tiktok_fetch",source==="youtube"?2:1.5,"success");
   return {status:"ready",providerJobId:JSON.stringify(state),options,testMode:false};
  }catch(e){
   const code=e instanceof Error?e.message:"FASTSAVER_PROVIDER_FAILED";
-  await recordAttempt(env,jobId,"fastsaver",started,"failure",code);
+  await recordAttempt(env,jobId,"FastSaverAPI:"+(account?.secretName||"unselected"),started,"failure",code);
   throw e;
  }
 }
@@ -158,11 +187,13 @@ export async function selectOption(env:Env,source:Source,job:any,optionId:string
   const attemptStarted=Date.now();
   let data:any;
   try {
-   data=await fastSaverRequest(env,"/v1/youtube/download",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({url:state.url,format})});
+   data=await fastSaverRequest(env,"/v1/youtube/download",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({url:state.url,format})},state.accountEnvName);
    if(data?.ok!==true)throw new Error(String(data?.detail||"FASTSAVER_DOWNLOAD_FAILED").slice(0,120));
-   await recordAttempt(env,job.id,"fastsaver",attemptStarted,"success");
+   await recordAttempt(env,job.id,"FastSaverAPI:"+state.accountEnvName,attemptStarted,"success");
+   await recordFastSaverUsage(env,state.accountEnvName,job.id,source,"youtube_download",/^(1440p|2160p)$/.test(format)?25:15,"success");
   } catch(error) {
-   await recordAttempt(env,job.id,"fastsaver",attemptStarted,"failure",error instanceof Error?error.message:"FASTSAVER_DOWNLOAD_FAILED");
+   await recordAttempt(env,job.id,"FastSaverAPI:"+state.accountEnvName,attemptStarted,"failure",error instanceof Error?error.message:"FASTSAVER_DOWNLOAD_FAILED");
+   await recordFastSaverUsage(env,state.accountEnvName,job.id,source,"youtube_download",null,"failure");
    throw error;
   }
    downloadUrl=String(data.download_url||"");
@@ -186,4 +217,24 @@ export async function testProvider(env:Env,id:string,sampleUrl:string){
 
 function validYoutubeUrl(raw:string){
  try{const u=new URL(raw);return u.protocol==="https:"&&["youtube.com","www.youtube.com","m.youtube.com","youtu.be","music.youtube.com"].some(h=>u.hostname===h||u.hostname.endsWith("."+h))}catch{return false}
+}
+
+export async function listFastSaverAccountStatus(env:Env){
+ const accounts=await getFastSaverAccounts(env);
+ return Promise.all(accounts.map(async a=>{
+  const [balance,usage]=await Promise.all([
+   (async()=>{try{const response=await fetch("https://api.fastsaver.io/v1/balance",{headers:{"X-Api-Key":String(env[a.secretName]),"Accept":"application/json"},signal:AbortSignal.timeout(10000)});const d:any=await response.json().catch(()=>({}));if(!response.ok||d?.ok!==true)return {status:response.status===401?"invalid_key":"unavailable"};return {status:"live",credits:Number.isFinite(Number(d.credits))?Number(d.credits):null,plan:typeof d.plan==="string"?d.plan:null,rpmLimit:Number.isFinite(Number(d.rpm_limit))?Number(d.rpm_limit):null,checkedAt:new Date().toISOString()}}catch{return {status:"unavailable"}}})(),
+   env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN outcome='success' THEN 1 ELSE 0 END) AS successes, SUM(CASE WHEN outcome='failure' THEN 1 ELSE 0 END) AS failures, MAX(created_at) AS last_used_at, SUM(CASE WHEN credits IS NOT NULL THEN credits ELSE 0 END) AS tracked_credits FROM fastsaver_usage WHERE secret_name=?").bind(a.secretName).first<any>()
+  ]);
+  return {...a,balance,usage:{total:Number(usage?.total||0),successes:Number(usage?.successes||0),failures:Number(usage?.failures||0),lastUsedAt:usage?.last_used_at||null,trackedCredits:Number(usage?.tracked_credits||0)}};
+ }));
+}
+export async function updateFastSaverAccount(env:Env,secretName:string,body:any){
+ const names=["FASTSAVER_API_KEY","FASTSAVER_API_KEY_2","FASTSAVER_API_KEY_3","FASTSAVER_API_KEY_4","FASTSAVER_API_KEY_5","FASTSAVER_API_KEY_6","FASTSAVER_API_KEY_7"];
+ if(!names.includes(secretName)||!String(env[secretName]||"").trim())throw new Error("FASTSAVER_ACCOUNT_NOT_CONFIGURED");
+ const enabled=body.enabled===true,scope=String(body.sourceScope||"mixed"),priority=Number(body.priority??100),dailyLimit=Number(body.dailyLimit??0),monthlyLimit=Number(body.monthlyLimit??0);
+ if(!["youtube","tiktok","mixed"].includes(scope)||!Number.isInteger(priority)||priority<1||priority>999||!Number.isInteger(dailyLimit)||dailyLimit<0||dailyLimit>1000000||!Number.isInteger(monthlyLimit)||monthlyLimit<0||monthlyLimit>10000000)throw new Error("INVALID_ACCOUNT_CONFIGURATION");
+ await ensureFastSaverTables(env);
+ await env.DB.prepare("INSERT INTO fastsaver_account_config(secret_name,enabled,source_scope,priority,daily_limit,monthly_limit,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(secret_name) DO UPDATE SET enabled=excluded.enabled,source_scope=excluded.source_scope,priority=excluded.priority,daily_limit=excluded.daily_limit,monthly_limit=excluded.monthly_limit,updated_at=excluded.updated_at").bind(secretName,enabled?1:0,scope,priority,dailyLimit,monthlyLimit,new Date().toISOString()).run();
+ return {ok:true};
 }
