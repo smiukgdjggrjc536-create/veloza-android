@@ -204,9 +204,9 @@ async function selectYouTubeOption(env:Env,job:any,optionId:string){
  const base=ytBase(env);
  const fileUrl=new URL(task.file,base);
  if(fileUrl.origin!==new URL(base).origin||!fileUrl.pathname.startsWith("/files/"))throw new Error("YOUTUBE_ENGINE_FILE_URL_INVALID");
- const mediaResponse=await ytRequest(env,fileUrl.pathname+fileUrl.search,{headers:{accept:"*/*"}});
- const contentLength=Number(mediaResponse.headers.get("content-length")||0);
- if(contentLength>100*1024*1024)throw new Error("MEDIA_SIZE_UNSUPPORTED");
+ // storeProviderMedia performs the single authenticated fetch, enforces the
+ // media-size/type limits, and streams the result into Filebase. Avoid a
+ // separate preflight GET here: it downloads the same media twice.
  const stored=await storeProviderMedia(env,fileUrl.toString(),job.id,option.mimeType,{"X-API-Key":ytKey(env)});
  return {downloadUrl:stored.downloadUrl,expiresAt:stored.expiresAt,testMode:false,objectKey:stored.key,provider:"yt-dlp-host"};
 }
