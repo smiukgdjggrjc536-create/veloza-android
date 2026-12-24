@@ -78,14 +78,16 @@ async function fastSaverRequest(env:Env,path:string,init:RequestInit={}){
  const response=await fetch(new URL(path,"https://api.fastsaver.io"),{...init,headers,redirect:"manual",signal:init.signal||AbortSignal.timeout(30000)});
  if(response.status>=300&&response.status<400)throw new Error("FASTSAVER_REDIRECT_BLOCKED");
  const data=await response.json().catch(()=>{throw new Error("FASTSAVER_INVALID_JSON")}) as any;
- if(!response.ok||data?.ok===false)throw new Error(response.status===429?"FASTSAVER_RATE_LIMITED":response.status===401||response.status===403?"FASTSAVER_AUTH_FAILED":String(data?.detail||"FASTSAVER_REQUEST_FAILED").slice(0,120));
+ if(!response.ok||data?.ok!==true)throw new Error(response.status===429?"FASTSAVER_RATE_LIMITED":response.status===401?"FASTSAVER_AUTH_FAILED":response.status===503?"FASTSAVER_TEMPORARILY_UNAVAILABLE":String(data?.detail||"FASTSAVER_REQUEST_FAILED").slice(0,120));
  return data;
 }
 function fastSaverDownloadHost(raw:string){
  try{
   const u=new URL(raw);if(u.protocol!=="https:"||u.username||u.password)return false;
   const h=u.hostname.toLowerCase();
-  return ["fastsaver.io","tiktokcdn.com","tiktokv.com","byteoversea.com","ibytedtos.com"].some(x=>h===x||h.endsWith("."+x));
+  if(h==="localhost"||h.endsWith(".localhost")||h.endsWith(".local")||h.endsWith(".internal"))return false;
+  if(/^(127\\.|10\\.|192\\.168\\.|169\\.254\\.|0\\.)/.test(h)||/^172\\.(1[6-9]|2[0-9]|3[01])\\./.test(h))return false;
+  return h.includes(".");
  }catch{return false}
 }
 export async function resolveJob(env:Env,source:Source,inputUrl:string,jobId:string){
@@ -97,7 +99,7 @@ export async function resolveJob(env:Env,source:Source,inputUrl:string,jobId:str
   if(source==="youtube"){
    if(!validYoutubeUrl(inputUrl))throw new Error("INVALID_SOURCE_URL");
    const info=await fastSaverRequest(env,"/v1/youtube/info?url="+encodeURIComponent(inputUrl));
-   if(!Array.isArray(info.formats))throw new Error("FASTSAVER_FORMATS_UNAVAILABLE");
+   if(info?.ok!==true)throw new Error(String(info?.detail||"FASTSAVER_INFO_FAILED").slice(0,120));\n   if(!Array.isArray(info.formats))throw new Error("FASTSAVER_FORMATS_UNAVAILABLE");
    for(const f of info.formats){
     const format=String(f?.format||"");
     if(!format||!["video","audio"].includes(String(f?.type||"")))continue;
@@ -136,7 +138,7 @@ export async function selectOption(env:Env,source:Source,job:any,optionId:string
  if(source==="youtube"){
   const format=option.id.slice(3).replace(/_/g,"");
   const data=await fastSaverRequest(env,"/v1/youtube/download",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({url:state.url,format})});
-  downloadUrl=String(data.download_url||"");
+  if(data?.ok!==true)throw new Error(String(data?.detail||"FASTSAVER_DOWNLOAD_FAILED").slice(0,120));\n  downloadUrl=String(data.download_url||"");
   if(!downloadUrl||!fastSaverDownloadHost(downloadUrl))throw new Error("FASTSAVER_DOWNLOAD_URL_INVALID");
  }
  if(!fastSaverDownloadHost(downloadUrl))throw new Error("FASTSAVER_DOWNLOAD_URL_INVALID");
