@@ -112,7 +112,7 @@ export async function selectOption(env:Env,_source:Source,job:any,optionId:strin
   const stored=await storeProviderMedia(env,link.url,job.id,link.mimeType);
   return {downloadUrl:stored.downloadUrl,expiresAt:stored.expiresAt,testMode:false,objectKey:stored.key,provider:state.providerId};
  }
- return {downloadUrl:link.url,expiresAt:new Date(Date.now()+10*60*1000).toISOString(),testMode:false,provider:state.providerId};
+ return {downloadUrl:link.url,expiresAt:new Date(Date.now()+10*60*1000).toISOString(),testMode:false,objectKey:null,provider:state.providerId};
 }
 export async function testProvider(env:Env,id:string,sampleUrl:string){
  const p=await env.DB.prepare("SELECT * FROM provider_integrations WHERE id=?").bind(id).first<ProviderRow>();
@@ -170,7 +170,7 @@ async function resolveYouTube(env:Env,inputUrl:string,jobId:string){
  try{
   const info=await ytInfo(env,inputUrl);
   const formats=info.formats.filter((f:any)=>f&&typeof f.format_id==="string"&&f.format_id.length<=100);
-  const heights=[...new Set(formats.filter((f:any)=>Number(f.height)>0&&f.vcodec&&f.vcodec!=="none").map((f:any)=>Number(f.height)))].sort((a:number,b:number)=>b-a).slice(0,8);
+  const heights:number[]=[...new Set<number>(formats.filter((f:any)=>Number(f.height)>0&&f.vcodec&&f.vcodec!=="none").map((f:any)=>Number(f.height)))].sort((a,b)=>b-a).slice(0,8);
   const options:ProviderOption[]=[];
   for(const h of heights){
    options.push({id:"youtube_video_"+h,label:"Video · "+h+"p",mimeType:"video/mp4",estimatedBytes:null});
