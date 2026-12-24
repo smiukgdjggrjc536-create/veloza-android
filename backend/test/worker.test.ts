@@ -118,8 +118,8 @@ describe("VELOZA Worker live provider and job flow",()=>{
     const env=testEnv();
     const created=await worker.fetch(new Request("https://veloza.test/v1/jobs",{method:"POST",
       headers:{"content-type":"application/json"},body:JSON.stringify({source:"youtube",url:"https://youtu.be/demo123"})}),env);
-    expect(created.status).toBe(202);
-    expect((await created.json() as any).status).toBe("unsupported");
+    expect(created.status).toBe(502);
+    expect((await created.json() as any).errorCode).toBe("YOUTUBE_ENGINE_NOT_CONFIGURED");
     const invalid=await worker.fetch(new Request("https://veloza.test/v1/jobs",{method:"POST",
       headers:{"content-type":"application/json"},body:JSON.stringify({source:"not-registered",url:"https://youtu.be/demo123"})}),env);
     expect(invalid.status).toBe(400);
