@@ -148,13 +148,8 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
     return json({
       testMode:isTestMode(env),
       providers:{
-        tiktok:{
-          displayName:"TikTok",
-          enabled:!isTestMode(env)&&(!!env.BOXLAND_API_KEY||!!env.TIKULTRA_API_KEY||integrations.some(p=>p.source==="tiktok"&&p.enabled===1)),
-          builtIn:{boxland:!!env.BOXLAND_API_KEY,tikultra:!!env.TIKULTRA_API_KEY},
-          count:integrations.filter(p=>p.source==="tiktok").length
-        },
-        youtube:{displayName:"YouTube",enabled:!!env.YT_DLP_BASE_URL&&!!env.YT_DLP_API_KEY,status:env.YT_DLP_BASE_URL&&env.YT_DLP_API_KEY?"CONFIGURED":"MISSING_ENGINE_SECRETS"}
+        tiktok:{displayName:"TikTok",enabled:!!env.FASTSAVER_API_KEY,provider:"FastSaverAPI"},
+        youtube:{displayName:"YouTube",enabled:!!env.FASTSAVER_API_KEY,provider:"FastSaverAPI"}
       },
       integrations:integrations.map(p=>({id:p.id,name:p.name,source:p.source,priority:p.priority,enabled:!!p.enabled,secretConfigured:!!(p.secret_env_name&&env[p.secret_env_name])})),
       storage:{filebaseConfigured:!!(env.FILEBASE_ACCESS_KEY&&env.FILEBASE_SECRET_KEY),bucket:"veloza-media"}
@@ -167,17 +162,11 @@ async function publicRoutes(req:Request,env:Env,url:URL) {
   if(url.pathname==="/health") return json({ok:true,service:"veloza-backend",mode:isTestMode(env)?"test":"live",time:now()});
   // Mobile clients do not ship a shared API secret; public job creation is throttled per IP.
   if(url.pathname==="/v1/providers"&&req.method==="GET") {
-    const rows=await env.DB.prepare("SELECT source,url_hosts_json FROM provider_integrations WHERE enabled=1 ORDER BY priority").all<any>();
-    const grouped=new Map<string,Set<string>>();
-    for(const row of rows.results||[]){
-      const hosts=JSON.parse(row.url_hosts_json||"[]");
-      if(!grouped.has(row.source))grouped.set(row.source,new Set());
-      for(const host of hosts)grouped.get(row.source)!.add(String(host).toLowerCase());
-    }
-    const builtInTikTokConfigured=!!env.BOXLAND_API_KEY||!!env.TIKULTRA_API_KEY;
-    if(builtInTikTokConfigured&&!grouped.has("tiktok"))grouped.set("tiktok",new Set(["tiktok.com","vm.tiktok.com","vt.tiktok.com","m.tiktok.com"]));
-    const providers=[...grouped.entries()].map(([source,hosts])=>({source,name:source==="tiktok"?"TikTok":source,urlHosts:[...hosts].join(","),enabled:!isTestMode(env)}));
-    providers.push({source:"youtube",name:"YouTube",urlHosts:"youtube.com,youtu.be,m.youtube.com",enabled:!isTestMode(env)&&!!env.YT_DLP_BASE_URL&&!!env.YT_DLP_API_KEY});
+    const configured=!!env.FASTSAVER_API_KEY&&!isTestMode(env);
+    const providers=[
+      {source:"youtube",name:"YouTube",urlHosts:"youtube.com,youtu.be,m.youtube.com",enabled:configured},
+      {source:"tiktok",name:"TikTok",urlHosts:"tiktok.com,vm.tiktok.com,vt.tiktok.com,m.tiktok.com",enabled:configured}
+    ];
     return json({mode:isTestMode(env)?"test":"live",providers});
   }
   if(url.pathname==="/v1/jobs"&&req.method==="POST") {
