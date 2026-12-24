@@ -1,6 +1,6 @@
 import type { Env, Source } from "./types";
 import { json, now, makeId, makeToken, validToken, readJson, validSourceUrl, isTestMode, hashAdminPassword, verifyAdminPassword, hmac } from "./security";
-import { resolveJob, selectOption, getFastSaverSourceScope, setFastSaverSourceScope } from "./providers";
+import { resolveJob, selectOption, getFastSaverSourceScope, setFastSaverSourceScope, listFastSaverAccountStatus, updateFastSaverAccount } from "./providers";
 import { checkFilebase, deleteStoredObject, listTemporaryObjects, getStorageSummary, createAdminDownloadUrl, uploadAdminFile } from "./storage";
 import { testGemini, testBrowser } from "./automation";
 import { providerAdminRoutes } from "./provider-admin";
@@ -76,6 +76,17 @@ async function adminRoutes(req:Request,env:Env,url:URL) {
   if(url.pathname==="/admin/provider-manager"&&req.method==="GET"){
     const assetUrl=new URL("/provider-manager.html",req.url);
     return env.ASSETS.fetch(new Request(assetUrl,req));
+  }
+  if(url.pathname==="/admin/engine/accounts"&&req.method==="GET"){
+    try{return json({accounts:await listFastSaverAccountStatus(env),maxAccounts:7})}catch(e){return json({error:e instanceof Error?e.message:"ACCOUNT_LIST_FAILED"},502)}
+  }
+  const accountMatch=url.pathname.match(/^\/admin\/engine\/accounts\/(FASTSAVER_API_KEY(?:_[2-7])?)$/);
+  if(accountMatch&&req.method==="PUT"){
+    try{await updateFastSaverAccount(env,accountMatch[1],await readJson(req,2048));return json({ok:true})}catch(e){return json({error:e instanceof Error?e.message:"ACCOUNT_UPDATE_FAILED"},400)}
+  }
+  if(url.pathname==="/admin/engine/accounts/usage"&&req.method==="GET"){
+    const rows=await env.DB.prepare("SELECT secret_name,job_id,source,action,credits,outcome,created_at FROM fastsaver_usage ORDER BY created_at DESC LIMIT 100").all<any>();
+    return json({usage:rows.results||[]});
   }
   const providerAdminResponse=await providerAdminRoutes(req,env,url);
   if(providerAdminResponse)return providerAdminResponse;
