@@ -3,7 +3,8 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import type { Env } from "./types";
 
 const BUCKET = "veloza-media";
-const MAX_MEDIA_BYTES = 100 * 1024 * 1024;
+const MAX_MEDIA_BYTES = 1024 * 1024 * 1024; // 1 GiB provider media limit
+const MAX_ADMIN_UPLOAD_BYTES = 100 * 1024 * 1024; // Keep dashboard uploads capped at 100 MiB.
 const s3For = (env: Env) => {
   if (!env.FILEBASE_ACCESS_KEY || !env.FILEBASE_SECRET_KEY) throw new Error("FILEBASE_SECRETS_MISSING");
   return new S3Client({
@@ -22,13 +23,13 @@ export async function checkFilebase(env: Env) {
 
 export async function storeProviderMedia(env: Env, sourceUrl: string, jobId: string, mimeType: string, requestHeaders: Record<string,string> = {}) {
   const client = s3For(env);
-  const upstream = await fetch(sourceUrl, { method: "GET", headers: requestHeaders, redirect: "manual", signal: AbortSignal.timeout(60000) });
+  const upstream = await fetch(sourceUrl, { method: "GET", headers: requestHeaders, redirect: "manual", signal: AbortSignal.timeout(10 * 60 * 1000) });
   if (!upstream.ok || !upstream.body) throw new Error("MEDIA_SOURCE_UNAVAILABLE");
   const headerLength = upstream.headers.get("content-length");
   const declaredLength = headerLength ? Number(headerLength) : 0;
-  if (headerLength && (!Number.isSafeInteger(declaredLength) || declaredLength <= 0 || declaredLength > MAX_MEDIA_BYTES)) {
+  if (!headerLength || !Number.isSafeInteger(declaredLength) || declaredLength <= 0 || declaredLength > MAX_MEDIA_BYTES) {
     await upstream.body.cancel();
-    throw new Error("MEDIA_SIZE_UNSUPPORTED");
+    throw new Error(headerLength ? "MEDIA_SIZE_UNSUPPORTED" : "MEDIA_SIZE_UNKNOWN");
   }
   const responseType = (upstream.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
   const actualType = (!responseType || responseType === "application/octet-stream") ? (mimeType || responseType || "application/octet-stream") : responseType;
@@ -39,29 +40,9 @@ export async function storeProviderMedia(env: Env, sourceUrl: string, jobId: str
   const extension = actualType === "video/mp4" ? "mp4" : actualType === "audio/mp4" ? "m4a" : actualType === "audio/mpeg" ? "mp3" : actualType === "video/webm" ? "webm" : "bin";
   const key = `temporary/${new Date().toISOString().slice(0,10)}/${jobId}.${extension}`;
   try {
-    let body: any = upstream.body;
-    let length = declaredLength;
-    if (!headerLength) {
-      const reader = upstream.body.getReader();
-      const chunks: Uint8Array[] = [];
-      let total = 0;
-      while (true) {
-        const part = await reader.read();
-        if (part.done) break;
-        total += part.value.byteLength;
-        if (total > MAX_MEDIA_BYTES) {
-          await reader.cancel();
-          throw new Error("MEDIA_SIZE_UNSUPPORTED");
-        }
-        chunks.push(part.value);
-      }
-      if (total <= 0) throw new Error("MEDIA_SIZE_UNSUPPORTED");
-      const bytes = new Uint8Array(total);
-      let offset = 0;
-      for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-      body = bytes;
-      length = total;
-    }
+    // Stream known-length media directly to S3; do not buffer large files in Worker memory.
+    const body: any = upstream.body;
+    const length = declaredLength;
     await client.send(new PutObjectCommand({
       Bucket: BUCKET, Key: key, Body: body, ContentLength: length,
       ContentType: actualType, CacheControl: "private, max-age=0, no-store",
@@ -79,7 +60,7 @@ export async function storeProviderMedia(env: Env, sourceUrl: string, jobId: str
 }
 
 export async function uploadAdminFile(env: Env, file: File) {
-  if (!file || file.size <= 0 || file.size > MAX_MEDIA_BYTES) throw new Error("UPLOAD_SIZE_UNSUPPORTED");
+  if (!file || file.size <= 0 || file.size > MAX_ADMIN_UPLOAD_BYTES) throw new Error("UPLOAD_SIZE_UNSUPPORTED");
   const contentType = (file.type || "application/octet-stream").split(";")[0].trim().toLowerCase();
   if (!(contentType.startsWith("video/") || contentType.startsWith("audio/") || contentType === "application/octet-stream")) {
     throw new Error("UPLOAD_TYPE_NOT_ALLOWED");
